@@ -200,6 +200,7 @@
   <nav>
     <button class="" onclick="showPage('resumen')" id="nav-resumen"><span class="icon">📊</span> Resumen</button>
     <button onclick="showPage('control')" id="nav-control" class=""><span class="icon">📅</span> Control Diario</button>
+    <button onclick="showPage('movil')" id="nav-movil" class=""><span class="icon">📲</span> Partes del móvil <span id="movil-badge" class="badge badge-red" style="margin-left:auto;display:none;"></span></button>
     <button onclick="showPage('tomas')" id="nav-tomas" class=""><span class="icon">🏗️</span> Tomás</button>
     <button onclick="showPage('granjas')" id="nav-granjas" class=""><span class="icon">🚜</span> Granjas Multif.</button>
     <button onclick="showPage('mario')" id="nav-mario" class=""><span class="icon">👷</span> Contratista José de Cangas</button>
@@ -2411,6 +2412,51 @@
     </div>
   </div>
 
+  <!-- ========== PARTES DESDE EL MÓVIL ========== -->
+  <div id="page-movil" class="hidden">
+    <div class="page-header">
+      <div><div class="page-title">PARTES DESDE EL MÓVIL</div><div class="page-subtitle">Lo que envían los trabajadores cada día. Revísalo y pásalo al Control Diario.</div></div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button class="btn btn-sm" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);" onclick="movilCambiarSemana(-1)">◀</button>
+        <span id="movil-semana-txt" style="font-size:13px;min-width:170px;text-align:center;"></span>
+        <button class="btn btn-sm" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);" onclick="movilCambiarSemana(1)">▶</button>
+        <button class="btn btn-sm btn-primary" onclick="renderMovil()">🔄 Actualizar</button>
+      </div>
+    </div>
+    <div id="movil-error" class="form-section hidden" style="border-color:var(--red);color:var(--red);"></div>
+    <div class="cards-grid" id="movil-cards"></div>
+
+    <div class="table-wrap">
+      <div class="table-header"><span class="table-title">Semana por trabajador</span><span style="font-size:11px;color:var(--muted);">Rojo = falta el parte (de lunes a viernes)</span></div>
+      <div style="overflow-x:auto;"><table id="movil-semana"></table></div>
+    </div>
+
+    <div class="table-wrap">
+      <div class="table-header">
+        <span class="table-title">Partes recibidos</span>
+        <label class="filtro-notas" style="text-transform:none;letter-spacing:0;margin:0;"><input type="checkbox" id="movil-solo-pend" onchange="pintarMovilLista()"> Solo pendientes de revisar</label>
+      </div>
+      <div style="overflow-x:auto;"><table>
+        <thead><tr><th>Fecha</th><th>Trabajador</th><th>Obra</th><th>Horario</th><th>Horas</th><th style="min-width:240px;">Qué hizo</th><th>Tipo de obra</th><th>Estado</th><th></th></tr></thead>
+        <tbody id="movil-lista"></tbody>
+      </table></div>
+    </div>
+
+    <div class="form-section">
+      <h3>👷 Trabajadores con la app</h3>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:14px;">Cada trabajador tiene su enlace personal. Mándaselo <b>una sola vez</b> por WhatsApp: lo abre, lo instala en la pantalla de inicio y activa los avisos.</div>
+      <div class="form-row" style="align-items:end;">
+        <div><label>Nombre</label><input type="text" id="movil-nuevo-nombre" list="movil-nombres" placeholder="Nombre del trabajador" autocomplete="off"><datalist id="movil-nombres"></datalist></div>
+        <div><label>Tipo</label><select id="movil-nuevo-tipo"><option value="contratado">Contratado</option><option value="autonomo">Autónomo</option></select></div>
+        <div><button class="btn btn-primary" onclick="movilCrearTrabajador()">+ Añadir trabajador</button></div>
+      </div>
+      <div style="overflow-x:auto;"><table>
+        <thead><tr><th>Trabajador</th><th>Tipo</th><th>Avisos</th><th>Enlace</th><th></th></tr></thead>
+        <tbody id="movil-trabajadores"></tbody>
+      </table></div>
+    </div>
+  </div>
+
   <!-- ========== TRABAJADORES ========== -->
   <div id="page-trabajadores" class="hidden">
     <div class="page-header">
@@ -3184,6 +3230,7 @@ function init() {
   initNpForm();
   showPage('resumen');
   sincronizarPartes(true); // carga inicial silenciosa desde Supabase
+  actualizarBadgeMovil();
   suscribirRealtimePartes(); // a partir de aquí, los partes nuevos llegan solos, en directo
 }
 
@@ -3224,7 +3271,7 @@ function nuevoMes() {
 let paginaActual = 'resumen';
 function showPage(page) {
   paginaActual = page;
-  ['resumen','control','tomas','granjas','mario','roberto','obras','banco','trabajadores','tarifas'].forEach(p => {
+  ['resumen','control','movil','tomas','granjas','mario','roberto','obras','banco','trabajadores','tarifas'].forEach(p => {
     document.getElementById('page-'+p).classList.add('hidden');
     document.getElementById('nav-'+p).classList.remove('active');
   });
@@ -3238,6 +3285,7 @@ function renderAll() { renderPage('resumen'); }
 function renderPage(page) {
   if (page === 'resumen') renderResumen();
   if (page === 'control') renderControl();
+  if (page === 'movil') renderMovil();
   if (page === 'tomas') { renderTomas(); renderCobrosCliente('tomas', TARIFA_TOMAS); }
   if (page === 'granjas') { renderContratistaPage('granjas', TARIFA_GRANJAS, 'granjas', 'var(--granjas)'); renderCobrosCliente('granjas', TARIFA_GRANJAS); }
   if (page === 'mario') { renderContratistaPage('mario', TARIFA_MARIO, 'mario', 'var(--mario)'); renderCobrosCliente('mario', TARIFA_MARIO); }
@@ -4060,6 +4108,248 @@ async function enviarParteDashboard() {
   }
 }
 
+
+// ========== PARTES DESDE EL MÓVIL ==========
+// Los trabajadores envían su parte desde /parte/ (app instalable con aviso a las 19:00).
+// Llegan a la tabla partes_trabajadores como "pendiente". Desde aquí se revisan y,
+// si se aprueban, se copian a partes_diarios (y entran en costes como cualquier otro parte).
+const PARTE_APP_URL = 'https://salgadoobrasyreformas-dev.github.io/gestion-construccion/parte/';
+const MOVIL_TIPOS = { tomas: 'Obra de Tomás', propia: 'Obra Propia', granjas: 'Granjas Multif.', mario: 'José de Cangas', roberto: 'Obra Roberto' };
+let movilLunes = null;          // Date del lunes de la semana que se está viendo
+let movilPartes = [];           // partes_trabajadores de la semana
+let movilTrabajadores = [];     // trabajadores_app
+let movilSubs = new Set();      // trabajador_id con avisos activados
+
+function movilIso(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function movilEsc(t) { return String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function movilHoras(h) { return String(Math.round(Number(h) * 100) / 100).replace('.', ',') + ' h'; }
+function movilLunesDe(d) { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+function movilDias() { return [...Array(7)].map((_, i) => { const d = new Date(movilLunes); d.setDate(d.getDate() + i); return d; }); }
+function movilEnlace(t) { return PARTE_APP_URL + '?t=' + encodeURIComponent(t.token); }
+
+function movilCambiarSemana(delta) {
+  movilLunes.setDate(movilLunes.getDate() + 7 * delta);
+  renderMovil();
+}
+
+// Adivina el tipo de obra (Tomás, propia...) mirando partes anteriores de esa obra
+function movilAdivinarTipo(obra) {
+  const o = normalizarObra(obra);
+  const meses = Object.keys(DATA).filter(k => /^\d{4}-\d{2}$/.test(k)).sort().reverse();
+  for (const m of meses) {
+    const r = (DATA[m].registros || []).slice().reverse().find(x => x.obra === o);
+    if (r) return r.tipo;
+  }
+  return 'propia';
+}
+
+async function renderMovil() {
+  if (!movilLunes) movilLunes = movilLunesDe(new Date());
+  const dias = movilDias();
+  document.getElementById('movil-semana-txt').textContent =
+    dias[0].toLocaleDateString('es-ES', { day: 'numeric', month: 'short' }) + ' – ' +
+    dias[6].toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
+  const errBox = document.getElementById('movil-error');
+  errBox.classList.add('hidden');
+  if (!sb) return;
+  try {
+    const [tr, pt, su] = await Promise.all([
+      sb.from('trabajadores_app').select('*').order('nombre'),
+      sb.from('partes_trabajadores').select('*').gte('fecha', movilIso(dias[0])).lte('fecha', movilIso(dias[6]))
+        .order('fecha', { ascending: false }).order('trabajador'),
+      sb.from('push_suscripciones').select('trabajador_id'),
+    ]);
+    if (tr.error) throw tr.error; if (pt.error) throw pt.error;
+    movilTrabajadores = tr.data || [];
+    movilPartes = pt.data || [];
+    movilSubs = new Set((su.data || []).map(s => s.trabajador_id));
+  } catch (e) {
+    errBox.classList.remove('hidden');
+    errBox.textContent = /relation|does not exist|schema cache/i.test(e.message || '')
+      ? 'Falta crear las tablas en Supabase. Ejecuta el archivo supabase/partes_movil.sql en el SQL Editor de Supabase.'
+      : 'No se han podido cargar los partes: ' + e.message;
+    return;
+  }
+  pintarMovilCards();
+  pintarMovilSemana();
+  pintarMovilLista();
+  pintarMovilTrabajadores();
+  actualizarBadgeMovil();
+}
+
+function pintarMovilCards() {
+  const pend = movilPartes.filter(p => p.estado === 'pendiente').length;
+  const horas = movilPartes.filter(p => p.estado !== 'descartado').reduce((a, p) => a + Number(p.horas), 0);
+  const obras = new Set(movilPartes.filter(p => p.estado !== 'descartado').map(p => p.obra)).size;
+  const conAvisos = movilTrabajadores.filter(t => t.activo && movilSubs.has(t.id)).length;
+  const activos = movilTrabajadores.filter(t => t.activo).length;
+  document.getElementById('movil-cards').innerHTML = `
+    <div class="card"><div class="label">Partes recibidos</div><div class="value">${movilPartes.length}</div><div class="sub">esta semana</div></div>
+    <div class="card ${pend ? 'accent' : 'green'}"><div class="label">Pendientes de revisar</div><div class="value">${pend}</div><div class="sub">sin pasar al Control Diario</div></div>
+    <div class="card"><div class="label">Horas declaradas</div><div class="value">${movilHoras(horas)}</div><div class="sub">en ${obras} obra${obras === 1 ? '' : 's'}</div></div>
+    <div class="card"><div class="label">Con avisos activados</div><div class="value">${conAvisos} / ${activos}</div><div class="sub">trabajadores</div></div>`;
+}
+
+function pintarMovilSemana() {
+  const dias = movilDias();
+  const hoy = movilIso(new Date());
+  const ahora = new Date();
+  let html = '<thead><tr><th>Trabajador</th>' + dias.map(d =>
+    `<th style="text-align:center;${d.getDay() % 6 === 0 ? 'opacity:.6;' : ''}">${d.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' })}</th>`).join('') +
+    '<th style="text-align:right;">Total</th></tr></thead><tbody>';
+  const activos = movilTrabajadores.filter(t => t.activo);
+  if (!activos.length) html += '<tr><td colspan="9" style="color:var(--muted);">Añade trabajadores abajo para empezar.</td></tr>';
+  activos.forEach(t => {
+    let total = 0;
+    html += `<tr><td><b>${movilEsc(t.nombre)}</b> <span style="font-size:11px;color:var(--muted);">${t.tipo === 'autonomo' ? 'autónomo' : 'contratado'}</span></td>`;
+    dias.forEach(d => {
+      const iso = movilIso(d);
+      const ps = movilPartes.filter(p => p.trabajador_id === t.id && p.fecha === iso && p.estado !== 'descartado');
+      if (ps.length) {
+        const h = ps.reduce((a, p) => a + Number(p.horas), 0); total += h;
+        html += `<td style="text-align:center;" title="${movilEsc(ps.map(p => p.obra + ': ' + (p.tareas || '')).join('\n'))}">
+          <div style="font-weight:600;color:var(--green);">${movilHoras(h)}</div>
+          <div style="font-size:10px;color:var(--muted);max-width:110px;margin:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${movilEsc(ps.map(p => p.obra).join(' + '))}</div></td>`;
+      } else {
+        const laborable = d.getDay() !== 0 && d.getDay() !== 6;
+        const pasado = iso < hoy || (iso === hoy && ahora.getHours() >= 19);
+        html += `<td style="text-align:center;">${laborable && pasado ? '<span class="badge badge-red">Falta</span>' : '<span style="color:#444;">·</span>'}</td>`;
+      }
+    });
+    html += `<td style="text-align:right;font-weight:600;">${total ? movilHoras(total) : '—'}</td></tr>`;
+  });
+  document.getElementById('movil-semana').innerHTML = html + '</tbody>';
+}
+
+function pintarMovilLista() {
+  const soloPend = document.getElementById('movil-solo-pend').checked;
+  const lista = movilPartes.filter(p => !soloPend || p.estado === 'pendiente');
+  const tb = document.getElementById('movil-lista');
+  if (!lista.length) { tb.innerHTML = `<tr><td colspan="9" style="color:var(--muted);">${soloPend ? 'No hay partes pendientes esta semana. 👍' : 'Todavía no hay partes esta semana.'}</td></tr>`; return; }
+  tb.innerHTML = lista.map(p => {
+    const fecha = new Date(p.fecha + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
+    const estado = { pendiente: '<span class="badge" style="background:rgba(232,184,75,.15);color:var(--accent);">Pendiente</span>',
+      aprobado: '<span class="badge badge-green">En Control Diario</span>', descartado: '<span class="badge badge-red">Descartado</span>' }[p.estado];
+    const tipoSel = p.estado === 'pendiente'
+      ? `<select id="movil-tipo-${p.id}" style="min-width:130px;">${Object.entries(MOVIL_TIPOS).map(([k, v]) =>
+          `<option value="${k}" ${k === movilAdivinarTipo(p.obra) ? 'selected' : ''}>${v}</option>`).join('')}</select>`
+      : '<span style="color:var(--muted);">—</span>';
+    const acciones = p.estado === 'pendiente'
+      ? `<button class="btn btn-sm btn-primary" onclick="movilAprobar(${p.id})" title="Copiar a Control Diario">✓ Pasar</button>
+         <button class="btn btn-sm btn-danger" onclick="movilEstado(${p.id}, 'descartado')" title="Descartar">✕</button>`
+      : `<button class="btn btn-sm" style="background:none;color:var(--muted);" onclick="movilEstado(${p.id}, 'pendiente')" title="Volver a pendiente">↺</button>`;
+    return `<tr style="${p.estado === 'descartado' ? 'opacity:.5;' : ''}">
+      <td style="white-space:nowrap;">${fecha}</td><td><b>${movilEsc(p.trabajador)}</b></td><td>${movilEsc(p.obra)}</td>
+      <td style="white-space:nowrap;">${p.hora_entrada.slice(0, 5)}–${p.hora_salida.slice(0, 5)}${p.pausa_min ? `<div style="font-size:10px;color:var(--muted);">−${p.pausa_min} min comida</div>` : ''}</td>
+      <td style="font-weight:600;">${movilHoras(p.horas)}</td>
+      <td style="white-space:pre-wrap;">${movilEsc(p.tareas || '')}</td>
+      <td>${tipoSel}</td><td>${estado}</td><td style="white-space:nowrap;">${acciones}</td></tr>`;
+  }).join('');
+}
+
+async function movilEstado(id, estado) {
+  const { error } = await sb.from('partes_trabajadores').update({ estado, actualizado: new Date().toISOString() }).eq('id', id);
+  if (error) { alert('No se pudo cambiar: ' + error.message); return; }
+  const p = movilPartes.find(x => x.id === id); if (p) p.estado = estado;
+  pintarMovilCards(); pintarMovilSemana(); pintarMovilLista(); actualizarBadgeMovil();
+}
+
+// Copia el parte del móvil a partes_diarios (Control Diario) y lo marca como revisado
+async function movilAprobar(id) {
+  const p = movilPartes.find(x => x.id === id); if (!p) return;
+  const tipo = document.getElementById('movil-tipo-' + id).value;
+  const trabajador = normalizarTrabajador(p.trabajador);
+  const obra = normalizarObra(p.obra);
+  const mes = (DATA[p.fecha.slice(0, 7)] || {}).registros || [];
+  const yaHay = mes.find(r => r.fecha === p.fecha && r.trabajador === trabajador && r.obra === obra);
+  if (yaHay && !confirm(`Ya hay un parte de ${trabajador} en "${obra}" el ${p.fecha} (${yaHay.horas} h). ¿Añadir este también?`)) return;
+  const nota = `Desde el móvil: ${p.hora_entrada.slice(0, 5)}–${p.hora_salida.slice(0, 5)}` + (p.pausa_min ? `, ${p.pausa_min} min comida` : '');
+  try {
+    const { data, error } = await sb.from('partes_diarios').insert([{
+      fecha: p.fecha, trabajador, tipo, obra, horas: Number(p.horas),
+      jefe_obra: trabajador, tareas: p.tareas || null, notas: nota,
+    }]).select();
+    if (error) throw error;
+    (data || []).forEach(row => agregarRegistroADATA(row));
+    sincronizarObrasPropiasConRegistros();
+    saveData();
+    buildMonthSelector();
+    await movilEstado(id, 'aprobado');
+  } catch (e) {
+    alert('No se pudo pasar al Control Diario: ' + e.message);
+  }
+}
+
+function pintarMovilTrabajadores() {
+  const dl = document.getElementById('movil-nombres');
+  dl.innerHTML = Object.keys(WORKERS_CONFIG).map(n => `<option value="${movilEsc(n)}">`).join('');
+  const tb = document.getElementById('movil-trabajadores');
+  if (!movilTrabajadores.length) { tb.innerHTML = '<tr><td colspan="5" style="color:var(--muted);">Aún no hay trabajadores. Añade el primero arriba.</td></tr>'; return; }
+  tb.innerHTML = movilTrabajadores.map(t => `
+    <tr style="${t.activo ? '' : 'opacity:.45;'}">
+      <td><b>${movilEsc(t.nombre)}</b></td>
+      <td>${t.tipo === 'autonomo' ? 'Autónomo' : 'Contratado'}</td>
+      <td>${movilSubs.has(t.id) ? '<span class="badge badge-green">🔔 Activados</span>' : '<span class="badge" style="background:var(--surface2);color:var(--muted);">Sin activar</span>'}</td>
+      <td style="white-space:nowrap;">
+        <button class="btn btn-sm" style="background:#25d36622;color:#25d366;border:1px solid #25d36655;" onclick="movilWhatsapp('${t.id}')">WhatsApp</button>
+        <button class="btn btn-sm" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);" onclick="movilCopiar('${t.id}')">Copiar enlace</button>
+      </td>
+      <td style="white-space:nowrap;text-align:right;">
+        <button class="btn btn-sm" style="background:none;color:var(--muted);" onclick="movilActivo('${t.id}', ${!t.activo})">${t.activo ? 'Dar de baja' : 'Reactivar'}</button>
+        <button class="btn btn-sm" style="background:none;color:var(--muted);" onclick="movilNuevoEnlace('${t.id}')" title="Invalida el enlace anterior (por ejemplo, si se pierde el móvil)">Nuevo enlace</button>
+      </td>
+    </tr>`).join('');
+}
+
+function movilMensaje(t) {
+  return `Hola ${t.nombre.split(' ')[0]} 👋\n\nEsta es tu app para el *parte diario* (obra, horas y lo que has hecho). Es personal, no la compartas:\n${movilEnlace(t)}\n\n` +
+    `*Si tienes iPhone:*\n1. Abre el enlace en Safari (en WhatsApp toca ··· y "Abrir en Safari").\n2. Toca Compartir (cuadrado con flecha) → "Añadir a pantalla de inicio".\n3. Abre "Mi parte" desde el icono nuevo y toca "Activar avisos".\n\n` +
+    `*Si tienes Android:*\n1. Abre el enlace en Chrome.\n2. Toca "Instalar Mi parte" (o menú ⋮ → "Añadir a pantalla de inicio").\n3. Toca "Activar avisos".\n\n` +
+    `De lunes a viernes a las 19:00 te llegará un aviso para rellenarlo. ¡Gracias!`;
+}
+function movilWhatsapp(id) {
+  const t = movilTrabajadores.find(x => x.id === id); if (!t) return;
+  window.open('https://wa.me/?text=' + encodeURIComponent(movilMensaje(t)), '_blank');
+}
+async function movilCopiar(id) {
+  const t = movilTrabajadores.find(x => x.id === id); if (!t) return;
+  try { await navigator.clipboard.writeText(movilEnlace(t)); alert('Enlace de ' + t.nombre + ' copiado.'); }
+  catch (_) { prompt('Copia el enlace de ' + t.nombre + ':', movilEnlace(t)); }
+}
+async function movilCrearTrabajador() {
+  const nombre = normalizarTrabajador(document.getElementById('movil-nuevo-nombre').value.trim());
+  const tipo = document.getElementById('movil-nuevo-tipo').value;
+  if (!nombre) { alert('Escribe el nombre'); return; }
+  if (movilTrabajadores.some(t => t.nombre.toLowerCase() === nombre.toLowerCase())) { alert(nombre + ' ya está en la lista.'); return; }
+  const { error } = await sb.from('trabajadores_app').insert([{ nombre, tipo }]);
+  if (error) { alert('No se pudo añadir: ' + error.message); return; }
+  document.getElementById('movil-nuevo-nombre').value = '';
+  renderMovil();
+}
+async function movilActivo(id, activo) {
+  const { error } = await sb.from('trabajadores_app').update({ activo }).eq('id', id);
+  if (error) { alert(error.message); return; }
+  renderMovil();
+}
+async function movilNuevoEnlace(id) {
+  const t = movilTrabajadores.find(x => x.id === id); if (!t) return;
+  if (!confirm(`¿Crear un enlace nuevo para ${t.nombre}? El enlace anterior dejará de funcionar y tendrá que instalar la app otra vez.`)) return;
+  const token = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const { error } = await sb.from('trabajadores_app').update({ token }).eq('id', id);
+  if (error) { alert(error.message); return; }
+  await sb.from('push_suscripciones').delete().eq('trabajador_id', id);
+  await renderMovil();
+  movilWhatsapp(id);
+}
+
+// Número de partes pendientes en el menú lateral
+async function actualizarBadgeMovil() {
+  if (!sb) return;
+  const { count, error } = await sb.from('partes_trabajadores').select('id', { count: 'exact', head: true }).eq('estado', 'pendiente');
+  const b = document.getElementById('movil-badge');
+  if (error || !count) { b.style.display = 'none'; return; }
+  b.textContent = count; b.style.display = 'inline-block';
+}
 
 function deleteRegistro(idx) {
   if (!confirm('¿Eliminar este registro?')) return;

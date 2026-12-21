@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<title>Mi parte</title>
+<meta name="theme-color" content="#0f0f0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Mi parte">
+<link rel="apple-touch-icon" href="icono-180.png">
+<link rel="icon" href="icono-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#0f0f0f; --surface:#1a1a1a; --surface2:#242424; --border:#2e2e2e; --accent:#e8b84b; --red:#e85555; --green:#4caf7d; --blue:#5b8dee; --text:#f0ede8; --muted:#8a8a8a; }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  html, body { background:var(--bg); color:var(--text); font-family:'DM Sans',system-ui,sans-serif; font-size:16px; }
+  body { padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 32px); max-width:520px; margin:0 auto; }
+  h1 { font-family:'Bebas Neue',sans-serif; font-size:34px; letter-spacing:1.5px; color:var(--accent); line-height:1; }
+  .sub { color:var(--muted); font-size:14px; margin-top:4px; }
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; margin-top:16px; }
+  .card h2 { font-size:15px; font-weight:600; margin-bottom:12px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:14px 0 6px; }
+  label:first-of-type { margin-top:0; }
+  input, select, textarea { width:100%; background:var(--surface2); border:1px solid var(--border); color:var(--text); border-radius:10px; padding:13px 12px; font:inherit; font-size:16px; }
+  input:focus, select:focus, textarea:focus { outline:none; border-color:var(--accent); }
+  textarea { min-height:96px; resize:vertical; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; }
+  .chip { flex:1; min-width:64px; background:var(--surface2); border:1px solid var(--border); color:var(--text); border-radius:10px; padding:11px 8px; font:inherit; font-size:14px; text-align:center; }
+  .chip.on { border-color:var(--accent); color:var(--accent); background:#e8b84b18; }
+  .total { display:flex; justify-content:space-between; align-items:center; margin-top:14px; padding:12px; background:var(--surface2); border-radius:10px; }
+  .total b { font-family:'Bebas Neue',sans-serif; font-size:28px; letter-spacing:1px; color:var(--accent); }
+  .btn { display:block; width:100%; margin-top:16px; background:var(--accent); color:#111; border:none; border-radius:12px; padding:16px; font:inherit; font-size:17px; font-weight:600; }
+  .btn:disabled { opacity:.55; }
+  .btn.sec { background:var(--surface2); color:var(--text); border:1px solid var(--border); font-size:15px; padding:13px; margin-top:10px; }
+  .aviso { border-radius:12px; padding:14px; font-size:14px; line-height:1.45; margin-top:16px; }
+  .aviso.info { background:#5b8dee1a; border:1px solid #5b8dee55; }
+  .aviso.ok { background:#4caf7d1a; border:1px solid #4caf7d55; }
+  .aviso.err { background:#e855551a; border:1px solid #e8555555; }
+  .aviso ol { margin:8px 0 0 20px; } .aviso li { margin:4px 0; }
+  .item { display:flex; justify-content:space-between; gap:12px; padding:12px 0; border-top:1px solid var(--border); }
+  .item:first-child { border-top:none; padding-top:0; }
+  .item .o { font-weight:600; font-size:15px; }
+  .item .d { color:var(--muted); font-size:13px; margin-top:2px; }
+  .item .t { color:var(--muted); font-size:13px; margin-top:4px; white-space:pre-wrap; }
+  .item .h { font-family:'Bebas Neue',sans-serif; font-size:24px; color:var(--accent); white-space:nowrap; }
+  .tag { display:inline-block; font-size:11px; padding:2px 7px; border-radius:20px; margin-left:6px; vertical-align:2px; }
+  .tag.pendiente { background:#e8b84b22; color:var(--accent); }
+  .tag.aprobado { background:#4caf7d22; color:var(--green); }
+  .tag.descartado { background:#e8555522; color:var(--red); }
+  .hidden { display:none !important; }
+  .center { text-align:center; padding:40px 8px; color:var(--muted); line-height:1.5; }
+  .link { background:none; border:none; color:var(--accent); font:inherit; font-size:14px; text-decoration:underline; padding:0; }
+</style>
+</head>
+<body>
+
+<div id="cargando" class="center">Cargando…</div>
+
+<div id="sin-enlace" class="hidden">
+  <h1>MI PARTE</h1>
+  <div class="aviso info">Abre esta app desde el enlace personal que te mandó la oficina por WhatsApp. Si lo has perdido, pide que te lo reenvíen.</div>
+</div>
+
+<div id="app" class="hidden">
+  <h1 id="saludo">HOLA</h1>
+  <div class="sub" id="hoy-txt"></div>
+
+  <!-- Instalar en pantalla de inicio -->
+  <div id="instalar-ios" class="aviso info hidden">
+    <b>Instálala para recibir el aviso de las 19:00</b>
+    <ol>
+      <li>Abre este enlace en <b>Safari</b> (si estás en WhatsApp, toca ··· y "Abrir en Safari").</li>
+      <li>Toca el botón <b>Compartir</b> (el cuadrado con la flecha hacia arriba).</li>
+      <li>Elige <b>"Añadir a pantalla de inicio"</b> y luego <b>"Añadir"</b>.</li>
+      <li>Abre <b>"Mi parte"</b> desde el icono nuevo y toca "Activar avisos".</li>
+    </ol>
+  </div>
+  <div id="instalar-android" class="aviso info hidden">
+    <b>Instálala en tu móvil</b> para tenerla a mano.
+    <button class="btn sec" id="btn-instalar">📲 Instalar "Mi parte"</button>
+    <div id="instalar-android-manual" class="hidden" style="margin-top:8px;">Si no aparece el botón: abre el menú ⋮ de Chrome y toca <b>"Añadir a pantalla de inicio"</b> o <b>"Instalar aplicación"</b>.</div>
+  </div>
+
+  <!-- Avisos -->
+  <div id="avisos-box" class="aviso info hidden">
+    <b>🔔 Activa los avisos</b><br>Te llegará un recordatorio de lunes a viernes a las 19:00 si no has enviado el parte.
+    <button class="btn sec" id="btn-avisos">Activar avisos</button>
+  </div>
+  <div id="avisos-ok" class="aviso ok hidden">🔔 Avisos activados. Te recordamos el parte a las 19:00 (lunes a viernes).</div>
+  <div id="avisos-bloqueados" class="aviso err hidden">Los avisos están bloqueados en este móvil. Actívalos en Ajustes &gt; Notificaciones &gt; "Mi parte" (o en los ajustes del navegador).</div>
+
+  <!-- Formulario -->
+  <div class="card">
+    <h2 id="form-titulo">Parte de hoy</h2>
+
+    <label>Día</label>
+    <div class="chips" id="chips-dia">
+      <button type="button" class="chip on" data-dia="0">Hoy</button>
+      <button type="button" class="chip" data-dia="1">Ayer</button>
+      <button type="button" class="chip" data-dia="otro">Otro día</button>
+    </div>
+    <input type="date" id="fecha" class="hidden" style="margin-top:8px;">
+
+    <label for="obra">Obra</label>
+    <select id="obra"><option value="">Elige la obra…</option></select>
+    <input type="text" id="obra-otra" class="hidden" placeholder="Escribe el nombre de la obra" style="margin-top:8px;" autocomplete="off">
+
+    <div class="row">
+      <div><label for="entrada">Entrada</label><input type="time" id="entrada" value="08:00"></div>
+      <div><label for="salida">Salida</label><input type="time" id="salida" value="17:00"></div>
+    </div>
+
+    <label>Descanso para comer</label>
+    <div class="chips" id="chips-pausa">
+      <button type="button" class="chip" data-min="0">Nada</button>
+      <button type="button" class="chip" data-min="30">30 min</button>
+      <button type="button" class="chip on" data-min="60">1 h</button>
+      <button type="button" class="chip" data-min="90">1 h 30</button>
+    </div>
+
+    <div class="total"><span>Total horas</span><b id="total">8 h</b></div>
+
+    <label for="tareas">¿Qué has hecho hoy?</label>
+    <textarea id="tareas" placeholder="Ej: alicatado del baño, retirada de escombro, montaje de pladur…"></textarea>
+
+    <button class="btn" id="btn-enviar">Enviar parte</button>
+    <div id="msg" class="aviso hidden"></div>
+    <div style="margin-top:12px; font-size:13px; color:var(--muted);">¿Has estado en dos obras? Envía un parte por cada obra.</div>
+  </div>
+
+  <!-- Últimos partes -->
+  <div class="card">
+    <h2>Tus partes de esta semana</h2>
+    <div id="lista"><div class="sub">Todavía no has enviado ninguno.</div></div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>
+const SUPABASE_URL = 'https://avfwftpcbclojjhmrilp.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_E1oQwrSrmc9Yn7EZj6hJSg_-GxGon0v';
+const VAPID_PUBLIC_KEY = 'BGdJR_Kb0YFcsypwJcLM_LK4Gy8JLI3Xlet4Fbco4sCjm7zAFRqi4pISKC8DJrO5FINk5ZxUcBFmG7xqQesNOSs';
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+const $ = (id) => document.getElementById(id);
+const esIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const instalada = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+let token = null, pausa = 60, diaSel = '0', partes = [];
+
+function fechaLocal(offsetDias) {
+  const d = new Date(); d.setDate(d.getDate() - offsetDias);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function fechaBonita(iso) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+function fechaElegida() { return diaSel === 'otro' ? $('fecha').value : fechaLocal(Number(diaSel)); }
+function horasTxt(h) { const n = Math.round(h * 100) / 100; return String(n).replace('.', ',') + ' h'; }
+function mostrarMsg(tipo, txt) { const m = $('msg'); m.className = 'aviso ' + tipo; m.textContent = txt; }
+
+function calcularTotal() {
+  const [eh, em] = ($('entrada').value || '0:0').split(':').map(Number);
+  const [sh, sm] = ($('salida').value || '0:0').split(':').map(Number);
+  const h = (sh * 60 + sm - eh * 60 - em - pausa) / 60;
+  $('total').textContent = h > 0 ? horasTxt(h) : '—';
+  return h;
+}
+
+function marcarChips(cont, attr, val) {
+  cont.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset[attr] === String(val)));
+}
+
+// ---------- Arranque ----------
+async function iniciar() {
+  const p = new URLSearchParams(location.search);
+  token = p.get('t') || localStorage.getItem('parte_token');
+  if (p.get('t')) localStorage.setItem('parte_token', p.get('t'));
+  if (!token) { $('cargando').classList.add('hidden'); $('sin-enlace').classList.remove('hidden'); return; }
+
+  if ('serviceWorker' in navigator) { try { await navigator.serviceWorker.register('sw.js'); } catch (e) { console.warn(e); } }
+
+  const [{ data: yo, error }, { data: obras }] = await Promise.all([
+    sb.rpc('parte_identificar', { p_token: token }),
+    sb.rpc('parte_obras'),
+  ]);
+  $('cargando').classList.add('hidden');
+  if (error || !yo) {
+    $('sin-enlace').classList.remove('hidden');
+    $('sin-enlace').querySelector('.aviso').textContent = error
+      ? 'No se ha podido conectar. Comprueba que tienes internet y vuelve a abrir la app.'
+      : 'Este enlace ya no es válido. Pide a la oficina que te mande uno nuevo.';
+    return;
+  }
+  $('app').classList.remove('hidden');
+  $('saludo').textContent = 'HOLA, ' + yo.nombre.toUpperCase();
+  $('hoy-txt').textContent = fechaBonita(fechaLocal(0));
+  document.title = 'Mi parte · ' + yo.nombre;
+
+  const sel = $('obra');
+  (obras || []).forEach(o => { const op = document.createElement('option'); op.value = o; op.textContent = o; sel.appendChild(op); });
+  const otra = document.createElement('option'); otra.value = '__otra'; otra.textContent = '➕ Otra obra (escribir)'; sel.appendChild(otra);
+  const ultima = localStorage.getItem('parte_ultima_obra');
+  if (ultima && (obras || []).includes(ultima)) sel.value = ultima;
+
+  partes = yo.partes || [];
+  pintarLista();
+  prepararInstalacion();
+  prepararAvisos();
+  calcularTotal();
+}
+
+function pintarLista() {
+  const cont = $('lista');
+  if (!partes.length) { cont.innerHTML = '<div class="sub">Todavía no has enviado ninguno.</div>'; return; }
+  cont.innerHTML = '';
+  partes.forEach(pt => {
+    const div = document.createElement('div'); div.className = 'item';
+    const izq = document.createElement('div');
+    const o = document.createElement('div'); o.className = 'o'; o.textContent = pt.obra;
+    const tag = document.createElement('span'); tag.className = 'tag ' + pt.estado;
+    tag.textContent = { pendiente: 'enviado', aprobado: 'revisado ✓', descartado: 'descartado' }[pt.estado] || pt.estado;
+    o.appendChild(tag);
+    const d = document.createElement('div'); d.className = 'd';
+    d.textContent = fechaBonita(pt.fecha) + ' · ' + pt.entrada + '–' + pt.salida + (pt.pausa ? ' (−' + pt.pausa + ' min)' : '');
+    izq.append(o, d);
+    if (pt.tareas) { const t = document.createElement('div'); t.className = 't'; t.textContent = pt.tareas; izq.appendChild(t); }
+    if (pt.estado !== 'aprobado') {
+      const b = document.createElement('button'); b.className = 'link'; b.textContent = 'Corregir';
+      b.style.marginTop = '6px'; b.onclick = () => cargarParaCorregir(pt); izq.appendChild(b);
+    }
+    const h = document.createElement('div'); h.className = 'h'; h.textContent = horasTxt(Number(pt.horas));
+    div.append(izq, h); cont.appendChild(div);
+  });
+}
+
+function cargarParaCorregir(pt) {
+  const hoy = fechaLocal(0), ayer = fechaLocal(1);
+  diaSel = pt.fecha === hoy ? '0' : pt.fecha === ayer ? '1' : 'otro';
+  marcarChips($('chips-dia'), 'dia', diaSel);
+  $('fecha').classList.toggle('hidden', diaSel !== 'otro'); $('fecha').value = pt.fecha;
+  const sel = $('obra');
+  if ([...sel.options].some(o => o.value === pt.obra)) { sel.value = pt.obra; $('obra-otra').classList.add('hidden'); }
+  else { sel.value = '__otra'; $('obra-otra').classList.remove('hidden'); $('obra-otra').value = pt.obra; }
+  $('entrada').value = pt.entrada; $('salida').value = pt.salida;
+  pausa = pt.pausa || 0; marcarChips($('chips-pausa'), 'min', pausa);
+  $('tareas').value = pt.tareas || '';
+  $('form-titulo').textContent = 'Corregir parte';
+  calcularTotal();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+// ---------- Enviar ----------
+async function enviar() {
+  const fecha = fechaElegida();
+  const obra = $('obra').value === '__otra' ? $('obra-otra').value.trim() : $('obra').value;
+  const h = calcularTotal();
+  if (!fecha) return mostrarMsg('err', 'Elige el día.');
+  if (!obra) return mostrarMsg('err', 'Elige la obra.');
+  if (!(h > 0)) return mostrarMsg('err', 'Revisa la hora de entrada y de salida.');
+  if (!$('tareas').value.trim()) return mostrarMsg('err', 'Cuenta brevemente qué has hecho.');
+
+  const btn = $('btn-enviar'); btn.disabled = true; btn.textContent = 'Enviando…';
+  const { data, error } = await sb.rpc('parte_enviar', {
+    p_token: token, p_fecha: fecha, p_obra: obra,
+    p_entrada: $('entrada').value, p_salida: $('salida').value,
+    p_pausa: pausa, p_tareas: $('tareas').value.trim(),
+  });
+  btn.disabled = false; btn.textContent = 'Enviar parte';
+  if (error) return mostrarMsg('err', error.message || 'No se ha podido enviar. Inténtalo otra vez.');
+
+  localStorage.setItem('parte_ultima_obra', obra);
+  mostrarMsg('ok', '✅ Parte enviado: ' + horasTxt(data.horas) + ' en ' + obra + '. ¡Gracias!');
+  $('tareas').value = ''; $('form-titulo').textContent = 'Parte de hoy';
+  const { data: yo } = await sb.rpc('parte_identificar', { p_token: token });
+  if (yo) { partes = yo.partes || []; pintarLista(); }
+}
+
+// ---------- Instalar ----------
+let eventoInstalar = null;
+function prepararInstalacion() {
+  if (instalada) return;
+  if (esIOS) { $('instalar-ios').classList.remove('hidden'); return; }
+  $('instalar-android').classList.remove('hidden');
+  if (!eventoInstalar) { $('btn-instalar').classList.add('hidden'); $('instalar-android-manual').classList.remove('hidden'); }
+}
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault(); eventoInstalar = e;
+  $('btn-instalar').classList.remove('hidden'); $('instalar-android-manual').classList.add('hidden');
+});
+window.addEventListener('appinstalled', () => $('instalar-android').classList.add('hidden'));
+
+// ---------- Avisos ----------
+function urlB64ToUint8Array(base64) {
+  const padding = '='.repeat((4 - base64.length % 4) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+}
+async function prepararAvisos() {
+  const soporta = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  if (!soporta) return; // iPhone sin instalar: se explica en el bloque de instalar
+  if (Notification.permission === 'denied') { $('avisos-bloqueados').classList.remove('hidden'); return; }
+  const reg = await navigator.serviceWorker.ready;
+  const sub = await reg.pushManager.getSubscription();
+  if (sub && Notification.permission === 'granted') { await guardarSuscripcion(sub); $('avisos-ok').classList.remove('hidden'); return; }
+  $('avisos-box').classList.remove('hidden');
+}
+async function activarAvisos() {
+  const btn = $('btn-avisos'); btn.disabled = true;
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { $('avisos-box').classList.add('hidden'); $('avisos-bloqueados').classList.remove('hidden'); return; }
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(VAPID_PUBLIC_KEY) });
+    await guardarSuscripcion(sub);
+    $('avisos-box').classList.add('hidden'); $('avisos-ok').classList.remove('hidden');
+  } catch (e) {
+    alert('No se han podido activar los avisos: ' + e.message);
+  } finally { btn.disabled = false; }
+}
+async function guardarSuscripcion(sub) {
+  const j = sub.toJSON();
+  await sb.rpc('parte_suscribir', { p_token: token, p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+}
+
+// ---------- Eventos ----------
+$('chips-dia').addEventListener('click', (e) => {
+  const c = e.target.closest('.chip'); if (!c) return;
+  diaSel = c.dataset.dia; marcarChips($('chips-dia'), 'dia', diaSel);
+  $('fecha').classList.toggle('hidden', diaSel !== 'otro');
+  if (diaSel === 'otro' && !$('fecha').value) $('fecha').value = fechaLocal(2);
+});
+$('chips-pausa').addEventListener('click', (e) => {
+  const c = e.target.closest('.chip'); if (!c) return;
+  pausa = Number(c.dataset.min); marcarChips($('chips-pausa'), 'min', pausa); calcularTotal();
+});
+$('obra').addEventListener('change', () => {
+  const otra = $('obra').value === '__otra';
+  $('obra-otra').classList.toggle('hidden', !otra); if (otra) $('obra-otra').focus();
+});
+$('entrada').addEventListener('input', calcularTotal);
+$('salida').addEventListener('input', calcularTotal);
+$('btn-enviar').addEventListener('click', enviar);
+$('btn-avisos').addEventListener('click', activarAvisos);
+$('btn-instalar').addEventListener('click', async () => { if (eventoInstalar) { eventoInstalar.prompt(); eventoInstalar = null; } });
+$('fecha').max = fechaLocal(0); $('fecha').min = fechaLocal(7);
+
+iniciar();
+</script>
+</body>
+</html>
