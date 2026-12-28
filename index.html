@@ -168,6 +168,18 @@
   .modal-overlay { position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.7);z-index:200;display:flex;align-items:center;justify-content:center; }
   .modal { background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:24px;width:480px;max-width:95vw; }
   .modal h3 { font-size:15px;font-weight:600;margin-bottom:16px;color:var(--accent); }
+  #nube-pantalla { position:fixed;inset:0;z-index:10000;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto; }
+  .nube-caja { background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:28px;width:420px;max-width:100%;font-size:14px;line-height:1.5; }
+  .nube-caja h2 { font-size:20px;color:var(--accent);margin-bottom:14px; }
+  .nube-caja p { margin-bottom:12px; }
+  .nube-caja ul { margin:0 0 12px 20px; }
+  .nube-caja input { width:100%;margin-bottom:12px; }
+  .nube-caja .btn { width:100%;padding:12px;margin-top:4px; }
+  .nube-caja .btn:disabled { opacity:.5; }
+  .nube-segundo { background:var(--surface2);color:var(--text);border:1px solid var(--border); }
+  .nube-enlace { display:block;width:100%;background:none;border:none;color:var(--muted);text-decoration:underline;cursor:pointer;font-size:13px;padding:10px 0 0; }
+  #nube-aviso { margin-top:12px;color:var(--accent); }
+  #nube-estado button { background:none;border:none;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:11px;padding:4px 0; }
   .modal-btns { display:flex;gap:8px;justify-content:flex-end;margin-top:16px; }
 
   /* FILTROS */
@@ -210,7 +222,7 @@
     <button onclick="showPage('trabajadores')" id="nav-trabajadores" class=""><span class="icon">👷</span> Trabajadores</button>
     <button onclick="showPage('tarifas')" id="nav-tarifas" class=""><span class="icon">⚙️</span> Tarifas</button>
   </nav>
-  <div class="sidebar-footer">Daniela · Admin<br>v1.0 — datos locales</div>
+  <div class="sidebar-footer">Daniela · Admin<br><span id="nube-estado"></span></div>
 </div>
 
 <!-- MAIN -->
@@ -2667,7 +2679,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script>
 // ===== Auto-actualización: si hay una versión nueva publicada, recarga sola =====
-const APP_VERSION = '2026-11-13a';
+const APP_VERSION = '2026-12-28a';
 (async function comprobarVersionNueva() {
   try {
     const txt = await fetch(location.pathname + '?nc=' + Date.now(), { cache: 'no-store' }).then(r => r.text());
@@ -2893,10 +2905,13 @@ function migrarClavesFechaRotas() {
 function loadData() {
   try { DATA = JSON.parse(localStorage.getItem('constr_data') || '{}'); } catch(e) { DATA = {}; }
   const storedBuild = localStorage.getItem('constr_data_build');
-  const needsFreshLoad = Object.keys(DATA).length === 0 || storedBuild !== DATA_BUILD;
+  // Unido a la nube no se cargan nunca los datos de serie: pisarían los de verdad.
+  // Y si se perdió la copia de este navegador, se vuelve a unir desde cero.
+  if (Object.keys(DATA).length === 0) { NUBE_BASE = null; localStorage.removeItem(NUBE_BASE_KEY); }
+  const needsFreshLoad = Object.keys(DATA).length === 0 || (!NUBE_BASE && storedBuild !== DATA_BUILD);
   if (needsFreshLoad) {
     if (typeof realData !== 'undefined' && Object.keys(realData).length > 0) {
-      DATA = realData;
+      DATA = JSON.parse(JSON.stringify(realData));
       saveData();
       localStorage.setItem('constr_data_build', DATA_BUILD);
     } else if (Object.keys(DATA).length === 0) {
@@ -2936,7 +2951,7 @@ function eliminarRegistrosDuplicados() {
           conservado.notas = r.notas;
           if (conservado._supabaseId != null) conservado._notaPendiente = true;
         }
-        if (r._supabaseId != null) idsABorrarEnSupabase.push(r._supabaseId);
+        if (r._supabaseId != null && r._supabaseId !== conservado._supabaseId) idsABorrarEnSupabase.push(r._supabaseId);
         return; // se descarta esta copia duplicada
       }
       vistos.set(clave, r);
@@ -2954,7 +2969,8 @@ function eliminarRegistrosDuplicados() {
 }
 
 function saveData() {
-  localStorage.setItem('constr_data', JSON.stringify(DATA));
+  nubeGuardarLocal();
+  nubeProgramar();
 }
 
 // ========== SUPABASE: CONEXION Y SINCRONIZACION EN TIEMPO REAL ==========
@@ -2963,7 +2979,469 @@ const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_E1oQwrSrmc9Yn7EZj6hJSg_-GxGon0v
 
 const sb = (SUPABASE_URL.includes('TU-PROYECTO'))
   ? null
-  : supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+  : supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+    });
+
+// ========== NUBE: obras, tarifas, cobros, pagos, facturas y banco ==========
+// DATA sigue guardándose en este navegador (así funciona sin internet) y además
+// se copia a la tabla panel_datos, una fila por mes más "config" y
+// "trabajadores_extra". Esa tabla exige entrar con correo y contraseña.
+//
+// NUBE_BASE recuerda, por fila, lo último que este navegador y la nube tenían
+// en común. Con eso, si dos equipos cambian cosas a la vez, se juntan los
+// cambios de ambos en vez de que uno pise al otro.
+//
+// Usa su propio cliente: los partes siguen con el de siempre (sb), sin sesión.
+const NUBE_BASE_KEY = 'constr_nube_base';
+const NUBE_ANTES_KEY = 'constr_data_antes_nube';
+const sbNube = sb && supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: { storageKey: 'panel-sesion' }
+});
+let NUBE_BASE = (() => {
+  try { return JSON.parse(localStorage.getItem(NUBE_BASE_KEY) || 'null'); } catch (e) { return null; }
+})(); // null = este navegador aún no está unido a la nube
+let nubeActiva = false;   // sesión abierta, con permiso y unido a la nube
+let nubeEnCurso = null, nubeRepetir = false, nubeTimer = null;
+let nubeRecuperando = false;
+
+function nubeCopia(x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
+// Texto comparable: la base de datos no conserva el orden de los campos
+function nubeTexto(x) {
+  if (Array.isArray(x)) return '[' + x.map(nubeTexto).join(',') + ']';
+  if (x && typeof x === 'object') {
+    return '{' + Object.keys(x).filter(k => x[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + nubeTexto(x[k])).join(',') + '}';
+  }
+  return JSON.stringify(x === undefined ? null : x);
+}
+
+function nubeLeerExtra() {
+  try { return JSON.parse(localStorage.getItem(EXTRA_TRABAJADORES_KEY) || '[]'); } catch (e) { return []; }
+}
+function nubeClaves() {
+  const claves = getMonthKeys();
+  if (DATA.config) claves.push('config');
+  if (nubeLeerExtra().length) claves.push('trabajadores_extra');
+  return claves;
+}
+function nubeLeer(clave) { return clave === 'trabajadores_extra' ? { nombres: nubeLeerExtra() } : DATA[clave]; }
+function nubeEscribir(clave, datos) {
+  if (clave === 'trabajadores_extra') {
+    localStorage.setItem(EXTRA_TRABAJADORES_KEY, JSON.stringify(datos.nombres || []));
+    cargarTrabajadoresExtraGuardados();
+    renderNpWorkersGrid();
+  } else DATA[clave] = datos;
+}
+function nubeTodo() {
+  const todo = {};
+  nubeClaves().forEach(k => { todo[k] = nubeCopia(nubeLeer(k)); });
+  return todo;
+}
+
+// ---------- Juntar cambios de dos equipos (base = lo último en común) ----------
+function nubeJuntar(base, local, remoto, campo) {
+  if (nubeTexto(local) === nubeTexto(base)) return remoto;
+  if (nubeTexto(remoto) === nubeTexto(base)) return local;
+  if (Array.isArray(local) || Array.isArray(remoto)) return nubeJuntarLista(base || [], local || [], remoto || [], campo);
+  const esObjeto = x => x && typeof x === 'object';
+  if (esObjeto(local) && esObjeto(remoto)) {
+    const res = {};
+    new Set([...Object.keys(remoto), ...Object.keys(local)]).forEach(k => {
+      const v = nubeJuntar((base || {})[k], local[k], remoto[k], k);
+      if (v !== undefined) res[k] = v;
+    });
+    return res;
+  }
+  return local; // el mismo dato cambiado en los dos sitios: gana el de quien guarda ahora
+}
+
+function nubeJuntarLista(base, local, remoto, campo) {
+  // Los partes se reconocen por su id y las obras por su nombre; lo demás
+  // (movimientos, pagos, cobros) por su contenido.
+  const id = x => campo === 'registros' && x._supabaseId != null ? 's' + x._supabaseId
+    : campo === 'obras' && x.nombre ? 'o' + x.nombre : null;
+  const repetido = l => { const ids = l.map(id).filter(Boolean); return new Set(ids).size !== ids.length; };
+  const conId = ![base, local, remoto].some(repetido);
+  const clave = x => (conId && id(x)) || 't' + nubeTexto(x);
+  const agrupar = l => {
+    const m = new Map();
+    l.forEach(x => { const k = clave(x); if (!m.has(k)) m.set(k, []); m.get(k).push(x); });
+    return m;
+  };
+  const B = agrupar(base), L = agrupar(local), R = agrupar(remoto);
+  const n = (m, k) => (m.get(k) || []).length;
+  const elegidos = new Map();
+  new Set([...R.keys(), ...L.keys()]).forEach(k => {
+    const b = n(B, k), l = n(L, k), r = n(R, k);
+    // Añadido en los dos sitios cuenta una vez; quitado en cualquiera, se quita
+    const cuantos = Math.max(0, b + Math.max(0, l - b, r - b) - Math.max(0, b - l, b - r));
+    const cambiadoAqui = b && l && r && nubeTexto(L.get(k)[0]) !== nubeTexto(B.get(k)[0]);
+    const origen = cambiadoAqui || !r ? L.get(k) : R.get(k);
+    elegidos.set(k, Array.from({ length: cuantos }, (_, i) => origen[Math.min(i, origen.length - 1)]));
+  });
+  const res = [];
+  [...remoto, ...local].forEach(x => { const q = elegidos.get(clave(x)); if (q && q.length) res.push(q.shift()); });
+  return res;
+}
+
+// ---------- Guardar y traer ----------
+function nubeProgramar(ms) {
+  if (!nubeActiva) return;
+  nubeEstado('guardando');
+  clearTimeout(nubeTimer);
+  nubeTimer = setTimeout(nubeSincronizar, ms || 800);
+}
+function nubePendientes() {
+  return nubeClaves().filter(k => !NUBE_BASE[k] || nubeTexto(nubeLeer(k)) !== nubeTexto(NUBE_BASE[k].datos));
+}
+// Escribiendo o con una ventana abierta: no se cambia nada por debajo
+function nubeOcupado() {
+  const a = document.activeElement;
+  return !!(a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && !['checkbox', 'file'].includes(a.type))
+    || !!document.getElementById('modal-editar-mov')
+    || !document.getElementById('edit-modal').classList.contains('hidden')
+    || !document.getElementById('pagos-modal').classList.contains('hidden');
+}
+
+function nubeSincronizar() {
+  if (!nubeActiva) return Promise.resolve();
+  if (nubeEnCurso) { nubeRepetir = true; return nubeEnCurso; }
+  clearTimeout(nubeTimer);
+  nubeEnCurso = nubeVuelta().catch(err => {
+    console.warn('Nube:', err.message || err);
+    nubeEstado('error');
+  }).finally(() => {
+    nubeEnCurso = null;
+    if (nubeRepetir) { nubeRepetir = false; nubeProgramar(200); }
+  });
+  return nubeEnCurso;
+}
+
+async function nubeVuelta() {
+  for (let intento = 0; intento < 4; intento++) {
+    // 1) Lo que haya cambiado en otro equipo
+    const { data: filas, error } = await sbNube.from('panel_datos').select('clave, version');
+    if (error) throw error;
+    if (!nubeActiva) return;
+    Object.keys(NUBE_BASE).forEach(k => { if (!filas.some(f => f.clave === k)) delete NUBE_BASE[k]; }); // ya no está allí: se vuelve a subir
+    const nuevas = filas.filter(f => !NUBE_BASE[f.clave] || NUBE_BASE[f.clave].version !== f.version).map(f => f.clave);
+    if (nuevas.length) {
+      if (nubeOcupado()) { nubeProgramar(5000); return; }
+      const { data, error: e2 } = await sbNube.from('panel_datos').select('clave, datos, version').in('clave', nuevas);
+      if (e2) throw e2;
+      if (!nubeActiva) return;
+      if (nubeOcupado()) { nubeProgramar(5000); return; }
+      data.forEach(f => {
+        const base = NUBE_BASE[f.clave] ? NUBE_BASE[f.clave].datos : undefined;
+        nubeEscribir(f.clave, nubeCopia(nubeJuntar(base, nubeLeer(f.clave), f.datos)));
+        NUBE_BASE[f.clave] = { version: f.version, datos: f.datos };
+      });
+      nubeGuardarLocal();
+      nubeRepintar();
+    }
+    // 2) Lo que haya cambiado aquí
+    let choque = false;
+    for (const clave of nubePendientes()) {
+      const datos = nubeCopia(nubeLeer(clave));
+      const version = NUBE_BASE[clave] ? NUBE_BASE[clave].version : 0;
+      const { data, error: e3 } = await sbNube.rpc('panel_guardar', { p_clave: clave, p_datos: datos, p_version: version });
+      if (e3) throw e3;
+      if (!nubeActiva) return;
+      if (!data.ok) { choque = true; continue; } // otro equipo guardó antes: se trae y se junta
+      NUBE_BASE[clave] = { version: data.version, datos };
+      nubeGuardarLocal();
+    }
+    if (!choque && !nubePendientes().length) { nubeEstado('ok'); return; }
+  }
+  nubeProgramar(5000);
+}
+
+// Los datos y su base se escriben siempre juntos: si no, otra pestaña abierta
+// podría tomar por "borrado" algo que simplemente no había visto.
+function nubeGuardarLocal() {
+  localStorage.setItem('constr_data', JSON.stringify(DATA));
+  if (NUBE_BASE) localStorage.setItem(NUBE_BASE_KEY, JSON.stringify(NUBE_BASE));
+}
+
+function nubeRepintar() {
+  aplicarConfig();
+  if (!DATA[mesActivo]) { const k = getMonthKeys(); mesActivo = k[k.length - 1] || getMesKey(new Date()); }
+  buildMonthSelector();
+  renderPage(paginaActual);
+}
+
+// ---------- Unir este navegador a la nube (una vez por equipo) ----------
+// Apuntes hechos a mano en este navegador que no están ni en los datos que trae
+// la página de serie ni en la nube.
+function nubeApuntesPropios(nube) {
+  const serie = typeof realData !== 'undefined' ? realData : {};
+  const sinId = x => { if (!x || typeof x !== 'object') return x; const { _supabaseId, _notaPendiente, ...r } = x; return r; };
+  const n = { movimientos: 0, pagos: 0, cobros: 0, obras: 0, partes: 0, tarifas: 0 };
+  const contar = (campo, lista, ...refs) => {
+    const vistos = new Set(refs.flatMap(r => r || []).map(x => nubeTexto(sinId(x))));
+    n[campo] += (lista || []).filter(x => !vistos.has(nubeTexto(sinId(x)))).length;
+  };
+  getMonthKeys().forEach(k => {
+    const m = DATA[k], s = serie[k] || {}, r = nube[k] || {};
+    contar('movimientos', m.movimientos, s.movimientos, r.movimientos);
+    contar('pagos', m.pagos, s.pagos, r.pagos);
+    contar('obras', (m.obras || []).filter(o => o.presupuesto), s.obras, r.obras);
+    contar('partes', (m.registros || []).filter(x => x._supabaseId == null), s.registros, r.registros);
+    if (m.saldo_inicial && ![s.saldo_inicial, r.saldo_inicial].includes(m.saldo_inicial)) n.movimientos++;
+  });
+  const c = DATA.config || {}, cs = serie.config || {}, cr = nube.config || {};
+  Object.keys(c).forEach(k => {
+    if (k === 'cobros') Object.keys(c.cobros || {}).forEach(t => contar('cobros', c.cobros[t], (cs.cobros || {})[t], (cr.cobros || {})[t]));
+    else if (c[k] !== cs[k] && c[k] !== cr[k]) n.tarifas++;
+  });
+  return n;
+}
+function nubeListaApuntes(n) {
+  const t = [[n.movimientos, 'movimientos de banco y saldos'], [n.cobros, 'pagos de clientes'], [n.pagos, 'pagos a trabajadores'],
+    [n.obras, 'obras con presupuesto'], [n.partes, 'partes apuntados a mano'], [n.tarifas, 'tarifas o sueldos cambiados']];
+  return '<ul>' + t.filter(x => x[0]).map(x => `<li><b>${x[0]}</b> ${x[1]}</li>`).join('') + '</ul>';
+}
+function nubeHayApuntes(n) { return Object.values(n).some(v => v > 0); }
+
+function nubeDescargarCopia() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(nubeTodo(), null, 1)], { type: 'application/json' }));
+  a.download = 'copia-panel-antes-de-la-nube-' + movilIso(new Date()) + '.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+async function nubeTraerTodo() {
+  const { data, error } = await sbNube.from('panel_datos').select('clave, datos, version');
+  if (error) throw error;
+  return data;
+}
+
+async function nubeUnir() {
+  const filas = await nubeTraerTodo();
+  const enNube = Object.fromEntries(filas.map(f => [f.clave, f.datos]));
+  const propios = nubeApuntesPropios(enNube);
+  const hay = nubeHayApuntes(propios);
+  if (!filas.length) {
+    nubePantalla(hay ? `
+      <h2>Pasar tus datos a la nube</h2>
+      <p>En este navegador hay apuntes tuyos que todavía no están en la nube:</p>${nubeListaApuntes(propios)}
+      <p>Al pulsar el botón se descarga primero una copia en este ordenador y después se sube todo. Aquí no se borra nada.</p>
+      <button class="btn btn-primary" onclick="nubeSubir(false, this)">Subir mis datos</button>
+      <button class="nube-enlace" onclick="nubeCerrarPantalla()">Ahora no</button>` : `
+      <h2>Aquí no están tus datos</h2>
+      <p>La nube todavía está vacía, y en este navegador no hay apuntes tuyos: solo los datos con los que viene la página.</p>
+      <p><b>Entra desde el ordenador y el navegador en los que usas el panel siempre</b>, y súbelos desde allí.</p>
+      <button class="btn btn-primary" onclick="nubeCerrarPantalla()">Entendido</button>
+      <button class="nube-enlace" onclick="nubeSubir(false, this)">Subir igualmente lo que hay aquí</button>`);
+    return;
+  }
+  if (!hay) return nubeAdoptar(filas);
+  nubePantalla(`
+    <h2>Hay apuntes que no están en la nube</h2>
+    <p>La nube ya tiene tus datos, pero en este navegador hay además:</p>${nubeListaApuntes(propios)}
+    <p>Elige con qué te quedas. Antes se descarga una copia de lo que hay aquí, y lo que había en la nube también queda guardado.</p>
+    <button class="btn btn-primary" onclick="nubeUsarNube(this)">Usar lo de la nube</button>
+    <button class="btn nube-segundo" onclick="nubeSubir(true, this)">Cambiar la nube por lo de este navegador</button>
+    <button class="nube-enlace" onclick="nubeCerrarPantalla()">Ahora no</button>`);
+}
+
+function nubeGuardarAntes() {
+  nubeDescargarCopia();
+  localStorage.setItem(NUBE_ANTES_KEY, JSON.stringify(nubeTodo()));
+}
+
+async function nubeSubir(reemplazar, boton) {
+  if (reemplazar && !confirm('Se va a cambiar lo que hay en la nube por lo de este navegador. ¿Seguro?')) return;
+  boton.disabled = true;
+  try {
+    nubeGuardarAntes();
+    const enviado = nubeTodo();
+    const { data, error } = await sbNube.rpc('panel_importar', { p_datos: enviado, p_reemplazar: reemplazar });
+    if (error) throw error;
+    if (!data.ok) return await nubeUnir(); // otro equipo la llenó entretanto
+    // Se vuelve a leer y se compara antes de darlo por bueno
+    const filas = await nubeTraerTodo();
+    const claves = Object.keys(enviado);
+    const igual = filas.length === claves.length && filas.every(f => nubeTexto(f.datos) === nubeTexto(enviado[f.clave]));
+    if (!igual) throw new Error('lo guardado no coincide con lo enviado');
+    NUBE_BASE = Object.fromEntries(filas.map(f => [f.clave, { version: f.version, datos: f.datos }]));
+    nubeGuardarLocal();
+    nubeEnMarcha();
+    nubePantalla(`
+      <h2>✅ Tus datos ya están en la nube</h2>
+      <p>He comprobado que lo guardado es igual a lo que había aquí. Desde ahora cada cambio se guarda solo, y puedes entrar desde cualquier equipo con tu correo y tu contraseña.</p>
+      <button class="btn btn-primary" onclick="nubeCerrarPantalla()">Seguir</button>`);
+  } catch (err) {
+    boton.disabled = false;
+    nubeAviso('No se ha podido completar: ' + nubeError(err) + ' Tus datos siguen en este navegador. Prueba otra vez.');
+  }
+}
+
+async function nubeUsarNube(boton) {
+  boton.disabled = true;
+  try {
+    const filas = await nubeTraerTodo();
+    nubeGuardarAntes();
+    nubeAdoptar(filas);
+  } catch (err) { boton.disabled = false; nubeAviso(nubeError(err)); }
+}
+
+function nubeAdoptar(filas) {
+  DATA = {};
+  localStorage.removeItem(EXTRA_TRABAJADORES_KEY);
+  filas.forEach(f => nubeEscribir(f.clave, nubeCopia(f.datos)));
+  NUBE_BASE = Object.fromEntries(filas.map(f => [f.clave, { version: f.version, datos: f.datos }]));
+  localStorage.setItem('constr_data_build', DATA_BUILD);
+  nubeGuardarLocal();
+  const k = getMonthKeys();
+  mesActivo = k[k.length - 1] || getMesKey(new Date());
+  nubeRepintar();
+  nubeCerrarPantalla();
+  nubeEnMarcha();
+  return sincronizarPartes(true);
+}
+
+function nubeEnMarcha() { nubeActiva = true; nubeEstado('ok'); return nubeSincronizar(); }
+
+// ---------- Entrar y salir ----------
+async function nubeArrancar() {
+  if (!sbNube) return;
+  sbNube.auth.onAuthStateChange(evento => {
+    // Fuera de la llamada: supabase-js se bloquea si se le llama desde aquí dentro
+    if (evento === 'PASSWORD_RECOVERY') { nubeRecuperando = true; setTimeout(nubePantallaNuevaClave, 0); }
+    if (evento === 'SIGNED_OUT') { nubeActiva = false; setTimeout(() => { nubeEstado('fuera'); nubePantallaEntrar(); }, 0); }
+  });
+  window.addEventListener('online', nubeSincronizar);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) nubeSincronizar(); });
+  setInterval(() => { if (!document.hidden) nubeSincronizar(); }, 60000);
+  const { data: { session } } = await sbNube.auth.getSession();
+  if (nubeRecuperando) return;
+  if (!session) { nubeEstado('fuera'); nubePantallaEntrar(); return; }
+  await nubeAbrir();
+}
+
+async function nubeAbrir() {
+  try {
+    if (NUBE_BASE) { nubeCerrarPantalla(); await nubeEnMarcha(); return; }
+    const { data: permitido, error } = await sbNube.rpc('panel_permitido');
+    if (error) throw error;
+    if (!permitido) {
+      nubeEstado('fuera');
+      nubePantallaEntrar('Esta cuenta existe, pero no tiene permiso para ver el panel.');
+      return;
+    }
+    nubeEstado('fuera');
+    await nubeUnir();
+  } catch (err) {
+    console.warn('Nube:', err.message || err);
+    nubeEstado('error');
+    if (document.getElementById('nube-pantalla')) nubeAviso(nubeError(err));
+  }
+}
+
+function nubeError(err) {
+  const m = String((err && err.message) || err);
+  if (/invalid login/i.test(m)) return 'El correo o la contraseña no son correctos.';
+  if (/fetch|network/i.test(m)) return 'No hay conexión con la nube.';
+  if (/rate limit|security purposes/i.test(m)) return 'Demasiados intentos seguidos. Espera unos minutos.';
+  if (/different from the old/i.test(m)) return 'La contraseña nueva tiene que ser distinta de la anterior.';
+  if (/panel_|schema cache/i.test(m)) return 'Falta preparar la nube (archivo supabase/panel_nube.sql).';
+  return m;
+}
+
+function nubePantallaEntrar(aviso) {
+  nubePantalla(`
+    <h2>Entra en tu panel</h2>
+    <form onsubmit="nubeEntrar(event)">
+      <label for="nube-correo">Correo</label><input type="email" id="nube-correo" autocomplete="username" required>
+      <label for="nube-clave">Contraseña</label><input type="password" id="nube-clave" autocomplete="current-password" required>
+      <button class="btn btn-primary" type="submit">Entrar</button>
+    </form>
+    <button class="nube-enlace" onclick="nubeOlvidada()">He olvidado la contraseña</button>
+    <button class="nube-enlace" onclick="nubeCerrarPantalla()">Seguir sin entrar (se guarda solo en este navegador)</button>`);
+  if (aviso) nubeAviso(aviso);
+}
+
+async function nubeEntrar(ev) {
+  ev.preventDefault();
+  const boton = ev.target.querySelector('button');
+  boton.disabled = true;
+  nubeAviso('');
+  try {
+    const { error } = await sbNube.auth.signInWithPassword({
+      email: document.getElementById('nube-correo').value.trim(),
+      password: document.getElementById('nube-clave').value
+    });
+    if (error) throw error;
+    await nubeAbrir();
+  } catch (err) { nubeAviso(nubeError(err)); }
+  boton.disabled = false;
+}
+
+async function nubeOlvidada() {
+  const email = document.getElementById('nube-correo').value.trim();
+  if (!email) { nubeAviso('Escribe tu correo arriba y vuelve a pulsar.'); return; }
+  const { error } = await sbNube.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+  nubeAviso(error ? nubeError(error) : 'Te hemos mandado un correo con un enlace para poner una contraseña nueva.');
+}
+
+function nubePantallaNuevaClave() {
+  nubePantalla(`
+    <h2>Pon tu contraseña nueva</h2>
+    <form onsubmit="nubeNuevaClave(event)">
+      <label for="nube-nueva">Contraseña nueva</label><input type="password" id="nube-nueva" autocomplete="new-password" minlength="8" required>
+      <button class="btn btn-primary" type="submit">Guardar</button>
+    </form>`);
+}
+async function nubeNuevaClave(ev) {
+  ev.preventDefault();
+  const { error } = await sbNube.auth.updateUser({ password: document.getElementById('nube-nueva').value });
+  if (error) { nubeAviso(nubeError(error)); return; }
+  nubeRecuperando = false;
+  nubeCerrarPantalla();
+  await nubeAbrir();
+}
+
+// Al salir se quitan los datos de este navegador, pero solo si ya están en la nube
+async function nubeSalir() {
+  if (nubeActiva) await nubeSincronizar();
+  const borrar = nubeActiva && !nubePendientes().length;
+  if (!confirm(borrar
+    ? '¿Cerrar sesión? Tus datos están guardados en la nube y se quitarán de este navegador.'
+    : '¿Cerrar sesión? Hay cambios sin subir a la nube, así que los datos se quedan en este navegador.')) return;
+  nubeActiva = false;
+  clearTimeout(nubeTimer);
+  await sbNube.auth.signOut({ scope: 'local' });
+  if (borrar) {
+    ['constr_data', NUBE_BASE_KEY, NUBE_ANTES_KEY, EXTRA_TRABAJADORES_KEY].forEach(k => localStorage.removeItem(k));
+    location.reload();
+  }
+}
+
+// ---------- Pantalla y estado ----------
+function nubePantalla(html) {
+  let p = document.getElementById('nube-pantalla');
+  if (!p) { p = document.createElement('div'); p.id = 'nube-pantalla'; document.body.appendChild(p); }
+  p.innerHTML = `<div class="nube-caja">${html}<div id="nube-aviso" role="status"></div></div>`;
+}
+function nubeCerrarPantalla() { const p = document.getElementById('nube-pantalla'); if (p) p.remove(); }
+function nubeAviso(t) { const a = document.getElementById('nube-aviso'); if (a) a.textContent = t; }
+function nubeEstado(estado) {
+  const el = document.getElementById('nube-estado');
+  const hora = new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  el.innerHTML = {
+    ok: `☁️ Guardado en la nube · ${hora}<br><button onclick="nubeSalir()">Cerrar sesión</button>`,
+    guardando: '☁️ Guardando...',
+    error: '⚠️ Sin conexión con la nube. Tus cambios están en este navegador y se subirán solos.<br><button onclick="nubeActiva ? nubeSincronizar() : nubeAbrir()">Reintentar</button>',
+    fuera: '⚠️ Solo en este navegador<br><button onclick="nubeEntrarDesdeMenu()">Guardar en la nube</button>'
+  }[estado];
+}
+async function nubeEntrarDesdeMenu() {
+  const { data: { session } } = await sbNube.auth.getSession();
+  if (session) await nubeAbrir(); else nubePantallaEntrar();
+}
+
 
 // Añade una fila de partes_diarios (ya normalizada) a la estructura DATA en memoria
 function agregarRegistroADATA(row) {
@@ -3002,8 +3480,16 @@ async function sincronizarPartes(silent) {
     return;
   }
   try {
-    const { data: rows, error } = await sb.from('partes_diarios').select('*').order('fecha', { ascending: true });
-    if (error) throw error;
+    // De 1000 en 1000: Supabase no devuelve más por consulta, y los partes que
+    // faltaran en la respuesta se darían por borrados.
+    const rows = [];
+    for (;;) {
+      const { data, error } = await sb.from('partes_diarios').select('*')
+        .order('fecha', { ascending: true }).order('id', { ascending: true }).range(rows.length, rows.length + 999);
+      if (error) throw error;
+      rows.push(...data);
+      if (data.length < 1000) break;
+    }
 
     const idsSupabase = new Set(rows.map(r => r.id));
     let cambios = false;
@@ -3235,7 +3721,9 @@ function init() {
   ['cd-fecha','bk-fecha'].forEach(id => { const el = document.getElementById(id); if(el) el.value = today; });
   initNpForm();
   showPage('resumen');
-  sincronizarPartes(true).then(movilSincronizarObras); // carga inicial silenciosa desde Supabase (y copia la lista de obras para el móvil)
+  // Primero la nube (sin esperar más de 8 s si no hay conexión) y luego los partes
+  Promise.race([nubeArrancar().catch(e => console.warn('Nube:', e)), new Promise(ok => setTimeout(ok, 8000))])
+    .then(() => sincronizarPartes(true)).then(movilSincronizarObras); // carga inicial silenciosa desde Supabase (y copia la lista de obras para el móvil)
   actualizarBadgeMovil();
   suscribirRealtimePartes(); // a partir de aquí, los partes nuevos llegan solos, en directo
 }
@@ -4011,6 +4499,7 @@ function guardarTrabajadorExtra(nombre) {
     if (!extra.includes(nombre)) {
       extra.push(nombre);
       localStorage.setItem(EXTRA_TRABAJADORES_KEY, JSON.stringify(extra));
+      nubeProgramar();
     }
   } catch (e) { /* si falla el guardado, el trabajador sigue disponible en esta sesión */ }
 }
@@ -4991,7 +5480,7 @@ function borrarPago(idx) {
 // ========== PAGOS DE CLIENTES (Tomás, Granjas, José de Cangas, Roberto) ==========
 // Lo que el cliente va pagando, apuntado a mano. Es acumulado (no por mes):
 // pendiente = lo trabajado en TODOS los meses − todo lo pagado.
-// Se guarda en DATA.config.cobros[tipo] (este dispositivo y "Guardar copia").
+// Se guarda en DATA.config.cobros[tipo] (este navegador, la nube y "Guardar copia").
 function getCobrosCliente(tipo) {
   if (!DATA.config) DATA.config = {};
   if (!DATA.config.cobros || typeof DATA.config.cobros !== 'object') DATA.config.cobros = {};
