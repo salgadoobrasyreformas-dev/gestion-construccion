@@ -5,9 +5,10 @@
 //   21:00 -> segundo aviso solo a los que siguen sin enviarlo
 // Para probar a mano: añadir ?probar=1 (manda el aviso ya, sin mirar la hora).
 //
-// Secretos necesarios (Edge Functions > Secrets):
-//   VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, CRON_SECRET
-// SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY ya los pone Supabase.
+// No necesita secretos a mano: SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY los
+// pone Supabase; la clave del cron y las claves de los avisos (VAPID) se
+// guardan en la tabla ajustes_app (las VAPID se crean solas la primera vez).
+// Al desplegarla, desactivar "Verify JWT": se protege con x-cron-secret.
 
 import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -31,9 +32,21 @@ function ahoraMadrid() {
 }
 
 Deno.serve(async (req) => {
-  if (req.headers.get("x-cron-secret") !== Deno.env.get("CRON_SECRET")) {
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const { data: filas } = await sb.from("ajustes_app").select("clave, valor");
+  const aj = Object.fromEntries((filas ?? []).map((f) => [f.clave, f.valor]));
+  if (!aj.cron_secret || req.headers.get("x-cron-secret") !== aj.cron_secret) {
     return new Response("No autorizado", { status: 401 });
   }
+  if (!aj.vapid_publica || !aj.vapid_privada) {
+    const k = webpush.generateVAPIDKeys();
+    await sb.from("ajustes_app").upsert([
+      { clave: "vapid_publica", valor: k.publicKey },
+      { clave: "vapid_privada", valor: k.privateKey },
+    ]);
+    aj.vapid_publica = k.publicKey; aj.vapid_privada = k.privateKey;
+  }
+
   const url = new URL(req.url);
   const probar = url.searchParams.get("probar") === "1";
   const { fecha, hora, finde } = ahoraMadrid();
@@ -42,13 +55,7 @@ Deno.serve(async (req) => {
     return Response.json({ enviado: 0, motivo: "fuera de horario", fecha, hora });
   }
   const texto = HORAS_AVISO[hora] ?? HORAS_AVISO[19];
-
-  webpush.setVapidDetails(
-    "mailto:avisos@example.com",
-    Deno.env.get("VAPID_PUBLIC_KEY")!,
-    Deno.env.get("VAPID_PRIVATE_KEY")!,
-  );
-  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  webpush.setVapidDetails("mailto:avisos@example.com", aj.vapid_publica, aj.vapid_privada);
 
   const { data: subs, error } = await sb
     .from("push_suscripciones")

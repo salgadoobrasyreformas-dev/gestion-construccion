@@ -56,6 +56,17 @@ create table if not exists public.obras_app (
   actualizado   timestamptz not null default now()
 );
 
+-- Ajustes internos (claves de los avisos). Sin políticas: solo el servidor
+-- puede leerla. Las claves las genera la propia base de datos / la función,
+-- así nadie tiene que copiarlas a mano.
+create table if not exists public.ajustes_app (
+  clave text primary key,
+  valor text not null
+);
+insert into public.ajustes_app (clave, valor)
+values ('cron_secret', encode(gen_random_bytes(16), 'hex'))
+on conflict (clave) do nothing;
+
 -- ---------------------------------------------------------------------
 -- Permisos. El panel de Daniela usa la misma clave pública que ya usa
 -- para partes_diarios, así que puede leer y gestionar estas tablas.
@@ -66,6 +77,7 @@ alter table public.trabajadores_app    enable row level security;
 alter table public.partes_trabajadores enable row level security;
 alter table public.push_suscripciones  enable row level security;
 alter table public.obras_app           enable row level security;
+alter table public.ajustes_app         enable row level security;
 
 drop policy if exists panel_todo on public.trabajadores_app;
 create policy panel_todo on public.trabajadores_app for all to anon, authenticated using (true) with check (true);
@@ -159,7 +171,14 @@ begin
   return true;
 end $$;
 
+-- Clave pública de los avisos (la necesita el móvil para suscribirse)
+create or replace function public.parte_clave_avisos()
+returns text language sql security definer set search_path = public as $$
+  select valor from ajustes_app where clave = 'vapid_publica';
+$$;
+
 grant execute on function public.parte_identificar(text) to anon, authenticated;
+grant execute on function public.parte_clave_avisos() to anon, authenticated;
 grant execute on function public.parte_obras() to anon, authenticated;
 grant execute on function public.parte_enviar(text, date, text, time, time, int, text) to anon, authenticated;
 grant execute on function public.parte_suscribir(text, text, text, text) to anon, authenticated;

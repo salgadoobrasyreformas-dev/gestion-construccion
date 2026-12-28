@@ -144,7 +144,6 @@
 <script>
 const SUPABASE_URL = 'https://avfwftpcbclojjhmrilp.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_E1oQwrSrmc9Yn7EZj6hJSg_-GxGon0v';
-const VAPID_PUBLIC_KEY = 'BGdJR_Kb0YFcsypwJcLM_LK4Gy8JLI3Xlet4Fbco4sCjm7zAFRqi4pISKC8DJrO5FINk5ZxUcBFmG7xqQesNOSs';
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 const $ = (id) => document.getElementById(id);
@@ -317,7 +316,9 @@ async function activarAvisos() {
     const perm = await Notification.requestPermission();
     if (perm !== 'granted') { $('avisos-box').classList.add('hidden'); $('avisos-bloqueados').classList.remove('hidden'); return; }
     const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(VAPID_PUBLIC_KEY) });
+    const { data: clave } = await sb.rpc('parte_clave_avisos');
+    if (!clave) throw new Error('los avisos aún no están configurados en la oficina');
+    const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8Array(clave) });
     await guardarSuscripcion(sub);
     $('avisos-box').classList.add('hidden'); $('avisos-ok').classList.remove('hidden');
   } catch (e) {
