@@ -4138,15 +4138,15 @@ function movilCambiarSemana(delta) {
   renderMovil();
 }
 
-// Adivina el tipo de obra (Tomás, propia...) mirando partes anteriores de esa obra
-function movilAdivinarTipo(obra) {
-  const o = normalizarObra(obra);
-  const meses = Object.keys(DATA).filter(k => /^\d{4}-\d{2}$/.test(k)).sort().reverse();
-  for (const m of meses) {
-    const r = (DATA[m].registros || []).slice().reverse().find(x => x.obra === o);
-    if (r) return r.tipo;
-  }
-  return 'propia';
+// Tipo de obra (Tomás, propia...) según los partes que ya tiene esa obra en el panel.
+// Si la obra siempre ha sido del mismo tipo, se pone solo. Si es nueva o ha tenido
+// más de un tipo, devuelve null y Daniela lo elige al revisar (cambia tarifa y factura).
+function movilTipoDeObra(obra) {
+  const o = _sinAcentos(normalizarObra(obra)).trim();
+  const tipos = new Set();
+  Object.keys(DATA).filter(k => /^\d{4}-\d{2}$/.test(k)).forEach(m =>
+    (DATA[m].registros || []).forEach(r => { if (r.tipo && _sinAcentos(r.obra).trim() === o) tipos.add(r.tipo); }));
+  return tipos.size === 1 ? [...tipos][0] : null;
 }
 
 async function renderMovil() {
@@ -4238,10 +4238,13 @@ function pintarMovilLista() {
     const fecha = new Date(p.fecha + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' });
     const estado = { pendiente: '<span class="badge" style="background:rgba(232,184,75,.15);color:var(--accent);">Pendiente</span>',
       aprobado: '<span class="badge badge-green">En Control Diario</span>', descartado: '<span class="badge badge-red">Descartado</span>' }[p.estado];
-    const tipoSel = p.estado === 'pendiente'
-      ? `<select id="movil-tipo-${p.id}" style="min-width:130px;">${Object.entries(MOVIL_TIPOS).map(([k, v]) =>
-          `<option value="${k}" ${k === movilAdivinarTipo(p.obra) ? 'selected' : ''}>${v}</option>`).join('')}</select>`
-      : '<span style="color:var(--muted);">—</span>';
+    const tipoAuto = movilTipoDeObra(p.obra);
+    const tipoSel = p.estado !== 'pendiente'
+      ? '<span style="color:var(--muted);">—</span>'
+      : tipoAuto
+        ? `<span class="badge badge-${tipoAuto === 'tomas' ? 'tomas' : tipoAuto === 'propia' ? 'propia' : 'otro'}">${MOVIL_TIPOS[tipoAuto] || tipoAuto}</span><input type="hidden" id="movil-tipo-${p.id}" value="${tipoAuto}">`
+        : `<select id="movil-tipo-${p.id}" style="min-width:130px;border-color:var(--accent);"><option value="">Elige el tipo…</option>${Object.entries(MOVIL_TIPOS).map(([k, v]) =>
+            `<option value="${k}">${v}</option>`).join('')}</select><div style="font-size:10px;color:var(--accent);margin-top:2px;">Obra nueva o con varios tipos</div>`;
     const acciones = p.estado === 'pendiente'
       ? `<button class="btn btn-sm btn-primary" onclick="movilAprobar(${p.id})" title="Copiar a Control Diario">✓ Pasar</button>
          <button class="btn btn-sm btn-danger" onclick="movilEstado(${p.id}, 'descartado')" title="Descartar">✕</button>`
@@ -4266,6 +4269,7 @@ async function movilEstado(id, estado) {
 async function movilAprobar(id) {
   const p = movilPartes.find(x => x.id === id); if (!p) return;
   const tipo = document.getElementById('movil-tipo-' + id).value;
+  if (!tipo) { alert('Elige el tipo de obra (Tomás, propia...) antes de pasarlo al Control Diario.'); return; }
   const trabajador = normalizarTrabajador(p.trabajador);
   const obra = normalizarObra(p.obra);
   const mes = (DATA[p.fecha.slice(0, 7)] || {}).registros || [];

@@ -125,7 +125,7 @@
 
     <div class="total"><span>Total horas</span><b id="total">8 h</b></div>
 
-    <label for="tareas">¿Qué has hecho hoy?</label>
+    <label for="tareas">¿Qué has hecho hoy? <span style="opacity:.7;">(opcional)</span></label>
     <textarea id="tareas" placeholder="Ej: alicatado del baño, retirada de escombro, montaje de pladur…"></textarea>
 
     <button class="btn" id="btn-enviar">Enviar parte</button>
@@ -263,7 +263,6 @@ async function enviar() {
   if (!fecha) return mostrarMsg('err', 'Elige el día.');
   if (!obra) return mostrarMsg('err', 'Elige la obra.');
   if (!(h > 0)) return mostrarMsg('err', 'Revisa la hora de entrada y de salida.');
-  if (!$('tareas').value.trim()) return mostrarMsg('err', 'Cuenta brevemente qué has hecho.');
 
   const btn = $('btn-enviar'); btn.disabled = true; btn.textContent = 'Enviando…';
   const { data, error } = await sb.rpc('parte_enviar', {
