@@ -188,6 +188,29 @@
   .filters-bar label { font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px; }
   .btn-clear { background:none;border:1px solid var(--border);color:var(--muted);padding:6px 12px;border-radius:6px;font-size:12px;cursor:pointer; }
   .btn-clear:hover { border-color:var(--accent);color:var(--accent); }
+  /* PRESUPUESTOS */
+  .pr-botones { display:flex;gap:8px;flex-wrap:wrap;align-items:center; }
+  .pr-der { text-align:right;white-space:nowrap; }
+  .pr-nota { font-size:12px;color:#9a9a9a;line-height:1.45; }
+  .pr-enlace { background:none;border:none;color:var(--accent);font:inherit;cursor:pointer;padding:0;text-decoration:underline;white-space:nowrap; }
+  .pr-dos { display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px; }
+  .pr-linea { background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:10px; }
+  .pr-linea input, .pr-linea select, .pr-linea textarea { background:var(--surface); }
+  .pr-linea textarea { resize:vertical; }
+  .pr-linea-cab { display:flex;gap:8px;align-items:center;margin-bottom:8px; }
+  .pr-linea-cab input { font-weight:600; }
+  .pr-linea-num { display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin-top:8px; }
+  .pr-linea-total { text-align:right; }
+  .pr-linea-total b { display:block;padding-top:8px;font-size:15px; }
+  .pr-linea-pie { display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12px;color:#9a9a9a;margin-top:8px; }
+  .pr-linea-pie:not(:has(button, span:not(:empty))) { display:none; }
+  .pr-anadir { display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-top:14px; }
+  .pr-encontrada { display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;background:var(--surface2);border:1px solid var(--border);color:var(--text);font:inherit;padding:8px 12px;border-radius:6px;margin-top:6px;cursor:pointer; }
+  .pr-encontrada:hover, .pr-encontrada:focus { border-color:var(--accent); }
+  .pr-encontrada small { color:#9a9a9a; }
+  .pr-total { display:flex;justify-content:space-between;padding:5px 0;font-size:14px; }
+  .pr-total-fuerte { border-top:1px solid var(--border);margin-top:6px;padding-top:10px;font-weight:700;font-size:18px; }
+  #page-presupuestos :disabled { opacity:.75; }
 
 </style>
 </head>
@@ -218,6 +241,7 @@
     <button onclick="showPage('mario')" id="nav-mario" class=""><span class="icon">👷</span> Contratista José de Cangas</button>
     <button onclick="showPage('roberto')" id="nav-roberto" class=""><span class="icon">🏗️</span> Obra Roberto</button>
     <button onclick="showPage('obras')" id="nav-obras" class="active"><span class="icon">🏠</span> Obras Propias</button>
+    <button onclick="showPage('presupuestos')" id="nav-presupuestos" class=""><span class="icon">📝</span> Presupuestos</button>
     <button onclick="showPage('banco')" id="nav-banco" class=""><span class="icon">💳</span> Banco / Gastos</button>
     <button onclick="showPage('trabajadores')" id="nav-trabajadores" class=""><span class="icon">👷</span> Trabajadores</button>
     <button onclick="showPage('tarifas')" id="nav-tarifas" class=""><span class="icon">⚙️</span> Tarifas</button>
@@ -2150,6 +2174,9 @@
       </div></div>
   </div>
 
+  <!-- ========== PRESUPUESTOS (se pinta entero desde prPintar) ========== -->
+  <div id="page-presupuestos" class="hidden"></div>
+
   <!-- ========== BANCO / GASTOS ========== -->
   <div id="page-banco" class="hidden">
     <div class="page-header">
@@ -2679,7 +2706,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script>
 // ===== Auto-actualización: si hay una versión nueva publicada, recarga sola =====
-const APP_VERSION = '2026-12-28a';
+const APP_VERSION = '2026-12-28b';
 (async function comprobarVersionNueva() {
   try {
     const txt = await fetch(location.pathname + '?nc=' + Date.now(), { cache: 'no-store' }).then(r => r.text());
@@ -3308,6 +3335,7 @@ function nubeEnMarcha() { nubeActiva = true; nubeEstado('ok'); return nubeSincro
 async function nubeArrancar() {
   if (!sbNube) return;
   sbNube.auth.onAuthStateChange(evento => {
+    setTimeout(() => prSesion(evento), 0);
     // Fuera de la llamada: supabase-js se bloquea si se le llama desde aquí dentro
     if (evento === 'PASSWORD_RECOVERY') { nubeRecuperando = true; setTimeout(nubePantallaNuevaClave, 0); }
     if (evento === 'SIGNED_OUT') { nubeActiva = false; setTimeout(() => { nubeEstado('fuera'); nubePantallaEntrar(); }, 0); }
@@ -3405,6 +3433,7 @@ async function nubeNuevaClave(ev) {
 
 // Al salir se quitan los datos de este navegador, pero solo si ya están en la nube
 async function nubeSalir() {
+  if (prSinGuardar()) { alert('Hay un presupuesto sin guardar todavía. Espera unos segundos y vuelve a pulsar.'); return; }
   if (nubeActiva) await nubeSincronizar();
   const borrar = nubeActiva && !nubePendientes().length;
   if (!confirm(borrar
@@ -3765,10 +3794,11 @@ function nuevoMes() {
 let paginaActual = 'resumen';
 function showPage(page) {
   paginaActual = page;
-  ['resumen','control','movil','tomas','granjas','mario','roberto','obras','banco','trabajadores','tarifas'].forEach(p => {
+  ['resumen','control','movil','tomas','granjas','mario','roberto','obras','presupuestos','banco','trabajadores','tarifas'].forEach(p => {
     document.getElementById('page-'+p).classList.add('hidden');
     document.getElementById('nav-'+p).classList.remove('active');
   });
+  if (page !== 'presupuestos') prVaciar();
   document.getElementById('page-'+page).classList.remove('hidden');
   document.getElementById('nav-'+page).classList.add('active');
   renderPage(page);
@@ -3785,6 +3815,7 @@ function renderPage(page) {
   if (page === 'mario') { renderContratistaPage('mario', TARIFA_MARIO, 'mario', 'var(--mario)'); renderCobrosCliente('mario', TARIFA_MARIO); }
   if (page === 'roberto') { renderContratistaPage('roberto', TARIFA_ROBERTO, 'roberto', 'var(--roberto)'); renderCobrosCliente('roberto', TARIFA_ROBERTO); }
   if (page === 'obras') renderObras();
+  if (page === 'presupuestos') renderPresupuestos();
   if (page === 'banco') renderBanco();
   if (page === 'trabajadores') renderTrabajadores();
   if (page === 'tarifas') renderTarifas();
@@ -5176,9 +5207,12 @@ async function guardarCopia() {
     marcaInicio + '\n' + 'const realData = ' + datosActuales + ';\n' + marcaFin
   );
 
-  // Clonar el HTML completo y reemplazar el script
+  // Clonar el HTML completo y reemplazar el script. Los presupuestos no van en la
+  // copia: llevan datos de clientes y ya están guardados en la nube.
+  prVaciar();
   const htmlCompleto = document.documentElement.outerHTML
     .replace(scriptContent, nuevoScript);
+  renderPage(paginaActual);
 
   const blob = new Blob([htmlCompleto], {type: 'text/html'});
 
@@ -5584,6 +5618,792 @@ function borrarCobroCliente(tipo, idx) {
   getCobrosCliente(tipo).splice(idx, 1);
   saveData();
   renderCobrosCliente(tipo, tarifaDeTipo(tipo));
+}
+
+// ========== PRESUPUESTOS ==========
+// Banco de precios, presupuestos con su margen, PDF para el cliente, seguimiento
+// y paso a obra. Va todo a la tabla panel_fichas (supabase/presupuestos.sql), que
+// exige entrar con correo y contraseña. Lleva precios y datos de clientes, así que
+// no se guarda ni en este archivo ni en el navegador: sin sesión no se ve nada.
+const PR_ESTADOS = {
+  borrador:  { txt: 'Borrador',  color: 'var(--muted)' },
+  pendiente: { txt: 'Pendiente', color: 'var(--accent)' },
+  aceptado:  { txt: 'Aceptado',  color: 'var(--green)' },
+  rechazado: { txt: 'Rechazado', color: 'var(--red)' }
+};
+const PR_UNIDADES = ['ud', 'm²', 'ml', 'm³', 'h', 'día', 'jornal', 'kg', 'punto', 'viaje', 'estancia', 'conjunto', 'partida'];
+// Familias del banco, con las letras con las que siguen sus códigos
+const PR_CAPITULOS = {
+  MO: 'Mano de obra', DM: 'Demoliciones y escombros', AL: 'Hormigón / Albañilería', MP: 'Piedra', PD: 'Pladur',
+  SR: 'Suelos', AZ: 'Alicatados', BA: 'Baños', FO: 'Fontanería y saneamiento', EL: 'Electricidad',
+  AC: 'Climatización y ventilación', CA: 'Instalaciones - Gas/Calefacción', CO: 'Cocina', CP: 'Carpintería', PI: 'Pintura',
+  TJ: 'Cubiertas', IM: 'Impermeabilización y terrazas', EH: 'Estructura y movimiento de tierras', RA: 'Accesibilidad',
+  RC: 'Reformas integrales', DS: 'Desplazamientos', GS: 'Gestiones y trámites', MT: 'Materiales y medios', VA: 'Varios'
+};
+// El margen se calcula sobre el coste: (precio - coste) / coste
+const PR_TRABAJOS = { sencilla: 'Sencilla o repetitiva', estandar: 'Estándar', compleja: 'Compleja o con riesgo', subcontratada: 'Subcontratada' };
+const PR_MOTIVOS = ['Precio', 'Plazo', 'Se lo dio a otra empresa', 'Al final no hace la obra', 'No contesta', 'Otro'];
+const PR_TIPOS_OBRA = ['Baño', 'Cocina', 'Reforma integral', 'Cubierta', 'Fachada', 'Terraza', 'Pintura', 'Humedades', 'Portal o comunidad', 'Exterior', 'Obra nueva', 'Reparación'];
+const PR_IVA = { 21: 'IVA 21 %', 10: 'IVA 10 % (reforma de vivienda)', 0: 'Sin IVA (inversión del sujeto pasivo)' };
+
+let PR = prEstadoVacio();
+function prEstadoVacio() {
+  // fichas: por tipo, id -> { id, datos, version, creado, sucia, enCurso, fallo }
+  return { cargado: false, cargando: null, error: '', fichas: { partida: {}, presupuesto: {}, ajustes: {} }, vista: 'lista', id: null, filtro: '', texto: '', capitulo: '', nueva: null };
+}
+
+// ---------- Cálculos ----------
+function prNum(v) { const n = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(n) ? n : null; }
+function prCent(n) { return Math.round((n + Number.EPSILON * Math.sign(n)) * 100) / 100; }
+function prCostePartida(p) {
+  const partes = [p.mano_obra, p.materiales, p.subcontratas].filter(x => x != null);
+  return partes.length ? prCent(partes.reduce((s, x) => s + x, 0)) : (p.coste_total ?? null);
+}
+function prLineaTotal(l) { return prCent((l.cant || 0) * (l.precio || 0)); }
+function prTotales(d) {
+  const suma = prCent(d.lineas.reduce((s, l) => s + prLineaTotal(l), 0));
+  const dto = Math.min(Math.max(d.descuento || 0, 0), 100);
+  const porIva = {};
+  d.lineas.forEach(l => { const t = l.iva ?? d.iva; porIva[t] = (porIva[t] || 0) + prLineaTotal(l) * (1 - dto / 100); });
+  // El descuento se reparte entre los tipos de IVA; el redondeo sobrante va al mayor
+  const tipos = Object.keys(porIva).map(Number).sort((a, b) => porIva[b] - porIva[a]);
+  const base = prCent(suma * (1 - dto / 100));
+  tipos.forEach(t => { porIva[t] = prCent(porIva[t]); });
+  if (tipos.length) porIva[tipos[0]] = prCent(porIva[tipos[0]] + base - tipos.reduce((s, t) => s + porIva[t], 0));
+  const ivas = tipos.sort((a, b) => b - a).map(t => ({ tipo: t, base: porIva[t], cuota: prCent(porIva[t] * t / 100) }));
+  const total = prCent(base + ivas.reduce((s, i) => s + i.cuota, 0));
+  // Sin coste no se puede saber el margen: esas líneas se cuentan aparte, no como beneficio
+  const cobradas = d.lineas.filter(l => prLineaTotal(l));
+  const sinCoste = cobradas.filter(l => l.coste == null).length;
+  const coste = prCent(d.lineas.reduce((s, l) => s + (l.cant || 0) * (l.coste || 0), 0));
+  const beneficio = prCent(base - coste);
+  return { suma, descuento: prCent(suma - base), base, ivas, total, coste, sinCoste, beneficio, margen: base > 0 && !sinCoste ? prMargen(base, coste) : null };
+}
+function prMargen(precio, coste) { return precio != null && coste > 0 ? (precio - coste) / coste * 100 : null; }
+function prObjetivo(d) { return (prAjustes().margenes || {})[d.dificultad || 'estandar'] ?? null; }
+function prPct(n) { return n == null ? '—' : n.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' %'; }
+function prCantidad(n) { return (n || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 3 }); }
+function prFecha(iso) { return iso ? iso.slice(0, 10).split('-').reverse().join('/') : '—'; }
+function prHoy() { return movilIso(new Date()); }
+function prVence(d) { const f = new Date(d.fecha + 'T12:00:00'); f.setDate(f.getDate() + (d.validez || 0)); return movilIso(f); }
+function prAjustes() { return (PR.fichas.ajustes.empresa || { datos: {} }).datos; }
+function prLista(tipo) { return Object.values(PR.fichas[tipo]); }
+function prUsos(idPartida) {
+  // usos_previos: las veces que ya se había usado antes de llevar los presupuestos aquí
+  const n = { veces: 0, aceptado: 0, rechazado: 0, ...PR.fichas.partida[idPartida].datos.usos_previos };
+  prLista('presupuesto').forEach(f => {
+    if (!f.datos.lineas.some(l => l.partida === idPartida)) return;
+    n.veces++;
+    if (n[f.datos.estado] !== undefined) n[f.datos.estado]++;
+  });
+  return n;
+}
+
+// ---------- Traer y guardar ----------
+async function prCargar() {
+  if (PR.cargando) return PR.cargando;
+  const mio = PR;
+  PR.cargando = (async () => {
+    try {
+      const { data: { session } } = await sbNube.auth.getSession();
+      if (!session) { PR.error = 'sesion'; return; }
+      const filas = [];
+      for (let desde = 0; ; desde += 1000) {
+        const { data, error } = await sbNube.from('panel_fichas').select('tipo, id, datos, version, creado')
+          .eq('borrado', false).order('tipo').order('id').range(desde, desde + 999);
+        if (error) throw error;
+        filas.push(...data);
+        if (data.length < 1000) break;
+      }
+      if (PR !== mio) return; // se cerró la sesión entretanto
+      const nuevas = { partida: {}, presupuesto: {}, ajustes: {} };
+      filas.forEach(f => { nuevas[f.tipo][f.id] = f; });
+      // Lo que aún se está guardando aquí manda sobre lo que se acaba de leer
+      Object.keys(nuevas).forEach(t => prLista(t).forEach(f => {
+        const leida = nuevas[t][f.id];
+        if (f.sucia || f.enCurso || (leida && leida.version < f.version)) nuevas[t][f.id] = f;
+      }));
+      PR.fichas = nuevas;
+      PR.cargado = true;
+      PR.cuando = Date.now();
+      PR.error = '';
+    } catch (err) {
+      console.warn('Presupuestos:', err.message || err);
+      PR.error = /panel_fichas|schema cache/i.test(err.message || '') ? 'Falta preparar la nube (archivo supabase/presupuestos.sql).' : nubeError(err);
+    } finally { mio.cargando = null; }
+  })();
+  return PR.cargando;
+}
+
+function prNueva(tipo, id, datos) {
+  return PR.fichas[tipo][id] = { id, tipo, datos, version: 0, creado: new Date().toISOString() };
+}
+// Apunta el cambio y lo guarda en cuanto se deja de escribir un momento
+function prCambio(tipo, f, ms) {
+  f.tipo = tipo;
+  f.sucia = true;
+  if (f.fallo !== 'cambiado') f.fallo = '';
+  prPintarGuardado(f);
+  clearTimeout(f.reloj);
+  f.reloj = setTimeout(() => prGuardar(f), ms ?? 900);
+}
+async function prGuardar(f) {
+  clearTimeout(f.reloj);
+  if (f.enCurso) return f.enCurso;
+  if (!f.sucia || f.fallo === 'cambiado') return;
+  const mio = PR;
+  f.enCurso = (async () => {
+    while (f.sucia && PR === mio) {
+      f.sucia = false;
+      try {
+        const { data, error } = await sbNube.rpc('panel_ficha_guardar', { p_tipo: f.tipo, p_id: f.id, p_datos: nubeCopia(f.datos), p_version: f.version, p_borrado: !!f.borrado });
+        if (error) throw error;
+        if (data.ok) { f.version = data.version; f.fallo = ''; continue; }
+        f.sucia = true;
+        if (data.motivo === 'repetido' && f.tipo === 'presupuesto' && f.version === 0) {
+          // Otro equipo cogió ese número: se toma el siguiente
+          f.datos.numero = await prSiguienteNumero(f.datos.fecha);
+          continue;
+        }
+        f.fallo = data.motivo;
+      } catch (err) {
+        console.warn('Presupuestos:', err.message || err);
+        f.sucia = true;
+        f.fallo = 'red';
+        f.reloj = setTimeout(() => prGuardar(f), 10000);
+      }
+      break;
+    }
+  })().finally(() => { f.enCurso = null; if (PR === mio) prPintarGuardado(f); });
+  prPintarGuardado(f);
+  return f.enCurso;
+}
+function prSinGuardar() { return Object.keys(PR.fichas).some(t => prLista(t).some(f => f.sucia || f.enCurso)); }
+window.addEventListener('beforeunload', ev => { if (prSinGuardar()) ev.preventDefault(); });
+
+async function prSiguienteNumero(fecha) {
+  const anio = fecha.slice(0, 4);
+  // También cuentan los eliminados: un número no se usa dos veces
+  const { data, error } = await sbNube.rpc('panel_presupuesto_ultimo', { p_anio: anio });
+  if (error) throw error;
+  const aqui = prLista('presupuesto').map(f => String(f.datos.numero).match(/^(\d{4})-(\d+)$/)).filter(m => m && m[1] === anio).map(m => +m[2]);
+  return anio + '-' + String(Math.max(data || 0, 0, ...aqui) + 1).padStart(3, '0');
+}
+
+function prPintarGuardado(f) {
+  const el = document.getElementById('pr-guardado');
+  if (!el || PR.id !== f.id) return;
+  if (f.fallo === 'cambiado') {
+    el.innerHTML = '⚠️ Se ha cambiado en otro equipo, y lo último que has escrito aquí no se ha guardado. <button class="btn btn-sm btn-primary" onclick="prRecargarFicha()">Ver la versión del otro equipo</button>';
+  } else if (f.fallo === 'repetido') el.textContent = '⚠️ Ya hay otra partida con ese código. Cámbialo para poder guardarla.';
+  else if (f.fallo === 'red') el.textContent = '⚠️ Sin conexión. No cierres esta página: se guardará solo.';
+  else el.textContent = f.sucia || f.enCurso ? '☁️ Guardando...' : '☁️ Guardado';
+}
+async function prRecargarFicha() {
+  const f = PR.fichas[PR.vista === 'partida' ? 'partida' : 'presupuesto'][PR.id];
+  if (f) { f.sucia = false; f.version = 0; f.fallo = ''; }
+  await prCargar();
+  prPintar();
+}
+
+// Llega de nubeArrancar: al cerrar sesión no queda nada en pantalla ni en memoria
+function prSesion(evento) {
+  if (evento === 'SIGNED_OUT') PR = prEstadoVacio();
+  else if (evento !== 'SIGNED_IN' || PR.cargado) return;
+  if (paginaActual === 'presupuestos') renderPresupuestos();
+}
+
+// ---------- Pantallas ----------
+async function renderPresupuestos() {
+  // Un formulario a medio rellenar no se vuelve a pintar: se perdería lo escrito
+  if (PR.cargado && ['partida', 'ajustes'].includes(PR.vista) && prPagina().firstChild) return;
+  if (PR.cargado) prPintar();
+  else prPagina().innerHTML = prCabecera('PRESUPUESTOS', '') + '<div class="empty-state">Cargando...</div>';
+  if (PR.cargado && (Date.now() - PR.cuando < 30000 || prSinGuardar())) return;
+  await prCargar();
+  if (paginaActual === 'presupuestos' && !(PR.cargado && nubeOcupado())) prPintar();
+}
+function prPagina() { return document.getElementById('page-presupuestos'); }
+function prVaciar() { prPagina().innerHTML = ''; }
+function prCabecera(titulo, sub, botones) {
+  return `<div class="page-header" style="gap:16px;flex-wrap:wrap;"><div><div class="page-title">${titulo}</div><div class="page-subtitle">${sub}</div></div><div class="pr-botones">${botones || ''}</div></div>`;
+}
+function prIr(vista, id) {
+  PR.vista = vista; PR.id = id || null; PR.nueva = null;
+  if (vista === 'banco' || vista === 'lista') PR.texto = PR.capitulo = '';
+  prPintar();
+  window.scrollTo(0, 0);
+}
+function prPintar() {
+  if (!PR.cargado) {
+    prPagina().innerHTML = prCabecera('PRESUPUESTOS', '') + `<div class="empty-state" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;"><div class="icon">🔒</div>${PR.error === 'sesion'
+      ? '<p style="margin-bottom:14px;">Los presupuestos llevan precios y datos de clientes. Entra con tu correo y tu contraseña para verlos.</p><button class="btn btn-primary" onclick="nubeEntrarDesdeMenu()">Entrar</button>'
+      : `<p style="margin-bottom:14px;">No se han podido cargar. ${escaparHtml(PR.error)}</p><button class="btn btn-primary" onclick="renderPresupuestos()">Reintentar</button>`}</div>`;
+    return;
+  }
+  if (PR.vista === 'presupuesto' && !PR.fichas.presupuesto[PR.id]) PR.vista = 'lista';
+  if (PR.vista === 'partida' && !PR.nueva && !PR.fichas.partida[PR.id]) PR.vista = 'banco';
+  ({ lista: prPintarLista, presupuesto: prPintarEditor, banco: prPintarBanco, partida: prPintarPartida, ajustes: prPintarAjustes })[PR.vista]();
+}
+function prOpciones(lista, valor) { return lista.map(x => { const [v, t] = Array.isArray(x) ? x : [x, x]; return `<option value="${escaparHtml(v)}"${String(v) === String(valor ?? '') ? ' selected' : ''}>${escaparHtml(t)}</option>`; }).join(''); }
+function prBadge(estado) { const e = PR_ESTADOS[estado]; return `<span class="badge" style="color:${e.color};border:1px solid ${e.color};">${e.txt}</span>`; }
+
+// ---------- Lista y seguimiento ----------
+function prPintarLista() {
+  const todos = prLista('presupuesto').map(f => ({ f, t: prTotales(f.datos) }));
+  const de = e => todos.filter(x => x.f.datos.estado === e);
+  const suma = l => l.reduce((s, x) => s + x.t.base, 0);
+  const pend = de('pendiente'), ace = de('aceptado'), rec = de('rechazado');
+  const conMargen = ace.filter(x => x.t.margen != null);
+  const card = (label, valor, sub) => `<div class="card"><div class="label">${label}</div><div class="value">${valor}</div><div class="sub">${sub}</div></div>`;
+  prPagina().innerHTML = prCabecera('PRESUPUESTOS', 'Lo que has enviado, lo que te han aceptado y lo que falta por contestar',
+    `<button class="btn nube-segundo" onclick="prIr('banco')">Banco de precios</button><button class="btn nube-segundo" onclick="prIr('ajustes')">Datos de la empresa</button><button class="btn btn-primary" onclick="prNuevoPresupuesto(this)">+ Nuevo presupuesto</button>`)
+    + `<div class="cards-grid">
+      ${card('Esperando respuesta', fmt(suma(pend)), pend.length + (pend.length === 1 ? ' presupuesto' : ' presupuestos') + ', sin IVA')}
+      ${card('Aceptados', fmt(suma(ace)), ace.length + (ace.length === 1 ? ' presupuesto' : ' presupuestos') + ', sin IVA')}
+      ${card('Te aceptan', ace.length + rec.length ? prPct(ace.length / (ace.length + rec.length) * 100) : '—', 'de los que han contestado')}
+      ${card('Margen en los aceptados', conMargen.length ? prPct(conMargen.reduce((s, x) => s + x.t.beneficio, 0) / conMargen.reduce((s, x) => s + x.t.coste, 0) * 100) : '—', conMargen.length < ace.length ? `faltan costes en ${ace.length - conMargen.length}` : 'según tus costes previstos')}
+    </div>
+    <div class="filters-bar">
+      <input type="search" placeholder="Buscar cliente, obra o número" aria-label="Buscar presupuesto" style="width:260px;" value="${escaparHtml(PR.texto)}" oninput="PR.texto=this.value;prPintarFilas()">
+      <select aria-label="Estado" style="width:auto;" onchange="PR.filtro=this.value;prPintarFilas()">${prOpciones([['', 'Todos los estados'], ...Object.keys(PR_ESTADOS).map(e => [e, PR_ESTADOS[e].txt])], PR.filtro)}</select>
+    </div>
+    <div class="table-wrap"><div style="overflow-x:auto;"><table>
+      <thead><tr><th>Nº</th><th>Fecha</th><th>Cliente</th><th>Obra</th><th class="pr-der">Total</th><th class="pr-der">Margen</th><th>Estado</th></tr></thead>
+      <tbody id="pr-filas"></tbody></table></div></div>`;
+  prPintarFilas();
+}
+function prPintarFilas() {
+  const busca = _sinAcentos(PR.texto).trim(), hoy = prHoy();
+  const filas = prLista('presupuesto').filter(f => (!PR.filtro || f.datos.estado === PR.filtro)
+    && _sinAcentos([f.datos.numero, f.datos.cliente.nombre, f.datos.obra].join(' ')).includes(busca))
+    .sort((a, b) => b.datos.fecha.localeCompare(a.datos.fecha) || String(b.datos.numero).localeCompare(String(a.datos.numero), 'es', { numeric: true }));
+  document.getElementById('pr-filas').innerHTML = filas.map(f => {
+    const d = f.datos, t = prTotales(d);
+    const nota = d.estado === 'pendiente' && prVence(d) < hoy ? `<div class="pr-nota">Caducó el ${prFecha(prVence(d))}</div>`
+      : d.estado === 'rechazado' && d.rechazo ? `<div class="pr-nota">${escaparHtml(d.rechazo.motivo)}</div>`
+      : d.obra_creada ? `<div class="pr-nota">Obra: ${escaparHtml(d.obra_creada.nombre)}</div>` : '';
+    return `<tr style="cursor:pointer;" onclick="prIr('presupuesto','${f.id}')"><td><button class="pr-enlace">${escaparHtml(d.numero)}</button></td><td>${prFecha(d.fecha)}</td><td>${escaparHtml(d.cliente.nombre) || '<span class="pr-nota">Sin cliente</span>'}</td><td>${escaparHtml(d.obra)}</td><td class="pr-der">${fmt(t.total)}</td><td class="pr-der">${t.margen == null ? '<span class="pr-nota">faltan costes</span>' : prPct(t.margen)}</td><td>${prBadge(d.estado)}${nota}</td></tr>`;
+  }).join('') || `<tr><td colspan="7"><div class="empty-state">${prLista('presupuesto').length ? 'Ninguno coincide con lo que buscas.' : 'Todavía no hay presupuestos. Crea el primero con el botón de arriba.'}</div></td></tr>`;
+}
+
+async function prNuevoPresupuesto(boton, copia) {
+  if (boton) boton.disabled = true;
+  try {
+    const a = prAjustes(), fecha = prHoy();
+    const base = copia ? nubeCopia(copia) : { cliente: { nombre: '', nif: '', direccion: '', telefono: '', email: '' }, obra: '', direccion_obra: '', tipo_obra: '', dificultad: 'estandar', zona: '', iva: 21, descuento: 0, lineas: [], condiciones: a.condiciones || '', notas: '' };
+    ['rechazo', 'obra_creada', 'enviado', 'respondido'].forEach(k => delete base[k]);
+    base.lineas.forEach(l => { l.id = crypto.randomUUID(); });
+    const f = prNueva('presupuesto', crypto.randomUUID(), { ...base, numero: await prSiguienteNumero(fecha), fecha, validez: copia ? copia.validez : (a.validez ?? 15), estado: 'borrador' });
+    prCambio('presupuesto', f, 0);
+    prIr('presupuesto', f.id);
+  } catch (err) {
+    alert('No se ha podido crear el presupuesto: ' + nubeError(err));
+    if (boton) boton.disabled = false;
+  }
+}
+
+// ---------- Un presupuesto ----------
+function prActual() { return PR.fichas.presupuesto[PR.id]; }
+function prCampo(ruta, valor) {
+  const f = prActual(), pasos = ruta.split('.'), ultimo = pasos.pop();
+  pasos.reduce((o, k) => o[k], f.datos)[ultimo] = valor;
+  prCambio('presupuesto', f);
+}
+function prPintarEditor() {
+  const f = prActual(), d = f.datos, fijo = d.estado !== 'borrador', dis = fijo ? ' disabled' : '';
+  const campo = (ruta, label, extra) => { const v = ruta.split('.').reduce((o, k) => o[k], d); return `<div><label for="pr-${ruta}">${label}</label><input id="pr-${ruta}" type="text" value="${escaparHtml(v)}" ${extra || ''}${dis} oninput="prCampo('${ruta}',this.value)"></div>`; };
+  const acciones = {
+    borrador: `<button class="btn btn-primary" onclick="prMarcarEnviado()">Marcar como enviado</button>`,
+    pendiente: `<button class="btn nube-segundo" onclick="prEstado('borrador')">Modificar</button><button class="btn btn-danger" onclick="prMostrar('pr-rechazo')">No lo aceptó</button><button class="btn btn-primary" onclick="prEstado('aceptado')">Lo aceptó</button>`,
+    aceptado: `<button class="btn nube-segundo" onclick="prEstado('pendiente')">Volver a pendiente</button>${d.obra_creada ? '' : `<button class="btn btn-primary" onclick="prMostrar('pr-obra-form')">Pasar a obra</button>`}`,
+    rechazado: `<button class="btn nube-segundo" onclick="prEstado('pendiente')">Volver a pendiente</button>`
+  }[d.estado];
+  prPagina().innerHTML = prCabecera('PRESUPUESTO ' + escaparHtml(d.numero), `${prBadge(d.estado)} <span id="pr-guardado" role="status" style="margin-left:8px;"></span>`,
+    `<button class="btn nube-segundo" onclick="prIr('lista')">← Todos</button><button class="btn nube-segundo" onclick="prPdf(this)">Descargar PDF</button>${acciones}`)
+  + (fijo && d.estado === 'pendiente' ? '<div class="alert">Enviado al cliente. Para cambiar algo, pulsa Modificar: volverá a ser un borrador.</div>' : '')
+  + (d.estado === 'rechazado' ? `<div class="alert">No lo aceptó. Motivo: ${escaparHtml(d.rechazo.motivo)}${d.rechazo.detalle ? ' · ' + escaparHtml(d.rechazo.detalle) : ''}</div>` : '')
+  + `<div id="pr-rechazo" class="form-section hidden"><h3>¿Sabes por qué no lo aceptó?</h3><div class="form-row">
+      <div><label for="pr-motivo">Motivo</label><select id="pr-motivo">${prOpciones(['No lo sé', ...PR_MOTIVOS])}</select></div>
+      <div><label for="pr-motivo-detalle">Algo más (si quieres)</label><input type="text" id="pr-motivo-detalle"></div></div>
+      <button class="btn btn-primary" onclick="prRechazar()">Guardar</button></div>`
+  + prHtmlObra(f)
+  + `<div class="form-section"><h3>Cliente y obra</h3>
+      <div class="form-row">${campo('cliente.nombre', 'Cliente', 'list="pr-clientes" autocomplete="off" onchange="prRellenarCliente()"')}${campo('cliente.nif', 'NIF')}${campo('cliente.telefono', 'Teléfono')}${campo('cliente.email', 'Correo')}</div>
+      <div class="form-row">${campo('cliente.direccion', 'Dirección del cliente')}${campo('obra', 'Nombre de la obra', 'placeholder="ej: Reforma de baño"')}${campo('direccion_obra', 'Dirección de la obra (si es otra)')}</div>
+      <div class="form-row">${campo('tipo_obra', 'Tipo de obra', 'list="pr-tipos" autocomplete="off"')}
+        <div><label for="pr-dificultad">Dificultad (para el margen)</label><select id="pr-dificultad"${dis} onchange="prCampo('dificultad',this.value);prPintarTotales()">${prOpciones(Object.entries(PR_TRABAJOS), d.dificultad || 'estandar')}</select></div>${campo('zona', 'Zona', 'placeholder="ej: Ourense"')}
+        <div><label for="pr-fecha">Fecha</label><input id="pr-fecha" type="date" value="${escaparHtml(d.fecha)}"${dis} onchange="if(this.value)prCampo('fecha',this.value)"></div>
+        <div><label for="pr-validez">Válido (días)</label><input id="pr-validez" type="number" min="0" value="${d.validez ?? ''}"${dis} oninput="prCampo('validez',Math.max(0,Math.round(prNum(this.value)||0)))"></div></div>
+      <datalist id="pr-clientes">${prOpciones([...new Set(prLista('presupuesto').map(x => x.datos.cliente.nombre).filter(Boolean))].sort())}</datalist><datalist id="pr-tipos">${prOpciones(PR_TIPOS_OBRA)}</datalist></div>
+    <div class="form-section"><h3>Partidas</h3><div id="pr-lineas"></div>
+      ${fijo ? '' : `<div class="pr-anadir"><div style="flex:1;min-width:240px;position:relative;"><label for="pr-buscar">Añadir de tu banco de precios</label><input type="search" id="pr-buscar" autocomplete="off" placeholder="Ej.: alicatado, plato de ducha..." oninput="prPintarBusqueda()" onfocus="prPintarBusqueda()"></div>
+      <button class="btn nube-segundo" onclick="prAnadirLinea()">+ Partida en blanco</button></div><div id="pr-encontradas"></div>`}</div>
+    <div class="pr-dos"><div class="form-section" id="pr-margen"></div>
+      <div class="form-section"><div class="form-row">
+        <div><label for="pr-iva">IVA</label><select id="pr-iva"${dis} onchange="prCampo('iva',+this.value);prPintarLineas()">${prOpciones(Object.keys(PR_IVA).sort((a, b) => b - a).map(k => [k, PR_IVA[k]]), d.iva)}</select></div>
+        <div><label for="pr-dto">Descuento (%)</label><input id="pr-dto" type="number" min="0" max="100" step="any" value="${d.descuento || ''}"${dis} oninput="prCampo('descuento',prNum(this.value)||0);prPintarTotales()"></div></div>
+        <div id="pr-totales"></div></div></div>
+    <div class="form-section"><h3>Condiciones que verá el cliente</h3><textarea id="pr-condiciones" rows="7" aria-label="Condiciones" ${dis} oninput="prCampo('condiciones',this.value)">${escaparHtml(d.condiciones)}</textarea>
+      <label for="pr-notas" style="margin-top:14px;">Notas tuyas (no salen en el PDF)</label><textarea id="pr-notas" rows="3" oninput="prCampo('notas',this.value)">${escaparHtml(d.notas)}</textarea></div>
+    <div class="pr-botones"><button class="btn nube-segundo" onclick="prNuevoPresupuesto(this,prActual().datos)">Hacer una copia</button><button class="btn btn-danger" onclick="prEliminarPresupuesto()">Eliminar</button></div>`;
+  prPintarLineas();
+  prPintarGuardado(f);
+}
+function prMostrar(id) { const el = document.getElementById(id); el.classList.remove('hidden'); el.scrollIntoView({ block: 'center' }); }
+function prRellenarCliente() {
+  const d = prActual().datos, c = d.cliente;
+  const antes = prLista('presupuesto').filter(f => f.id !== PR.id && f.datos.cliente.nombre === c.nombre).sort((a, b) => b.datos.fecha.localeCompare(a.datos.fecha))[0];
+  if (!antes) return;
+  ['nif', 'direccion', 'telefono', 'email'].forEach(k => { if (!c[k] && antes.datos.cliente[k]) { c[k] = antes.datos.cliente[k]; document.getElementById('pr-cliente.' + k).value = c[k]; } });
+  prCambio('presupuesto', prActual());
+}
+
+function prPintarLineas() {
+  const d = prActual().datos, fijo = d.estado !== 'borrador', dis = fijo ? ' disabled' : '';
+  const num = (l, k, label, extra) => `<div><label for="pr-${k}-${l.id}">${label}</label><input id="pr-${k}-${l.id}" type="number" step="any" value="${l[k] ?? ''}"${dis} oninput="prLinea('${l.id}','${k}',prNum(this.value))" ${extra || ''}></div>`;
+  document.getElementById('pr-lineas').innerHTML = d.lineas.map((l, i) => {
+    const p = l.partida && PR.fichas.partida[l.partida], tarifas = p ? [['precio_min', 'Mínimo'], ['precio', 'Recomendado'], ['precio_premium', 'Premium']].filter(([k]) => p.datos[k] != null) : [];
+    return `<div class="pr-linea">
+      <div class="pr-linea-cab"><b>${i + 1}</b><input type="text" aria-label="Nombre de la partida ${i + 1}" placeholder="Nombre de la partida" value="${escaparHtml(l.nombre)}"${dis} oninput="prLinea('${l.id}','nombre',this.value)">
+        ${fijo ? '' : `<button class="btn btn-sm nube-segundo" aria-label="Subir la partida ${i + 1}" onclick="prMover('${l.id}',-1)"${i ? '' : ' disabled'}>↑</button><button class="btn btn-sm nube-segundo" aria-label="Bajar la partida ${i + 1}" onclick="prMover('${l.id}',1)"${i < d.lineas.length - 1 ? '' : ' disabled'}>↓</button><button class="btn btn-sm btn-danger" aria-label="Quitar la partida ${i + 1}" onclick="prQuitarLinea('${l.id}')">✕</button>`}</div>
+      <textarea rows="${Math.min(8, Math.max(2, String(l.detalle || '').split('\n').length))}" aria-label="Qué incluye la partida ${i + 1}" placeholder="Qué incluye (lo verá el cliente)"${dis} oninput="prLinea('${l.id}','detalle',this.value)">${escaparHtml(l.detalle)}</textarea>
+      <div class="pr-linea-num">${num(l, 'cant', 'Cantidad')}
+        <div><label for="pr-ud-${l.id}">Unidad</label><select id="pr-ud-${l.id}"${dis} onchange="prLinea('${l.id}','ud',this.value)">${prOpciones([...new Set([...PR_UNIDADES, l.ud])], l.ud)}</select></div>
+        ${num(l, 'precio', 'Precio (€)')}${num(l, 'coste', 'Tu coste (€)', 'placeholder="sin poner"')}
+        <div><label for="pr-iva-${l.id}">IVA</label><select id="pr-iva-${l.id}"${dis} onchange="prLinea('${l.id}','iva',this.value===''?null:+this.value)">${prOpciones([['', 'El general'], [21, '21 %'], [10, '10 %'], [0, 'Sin IVA']], l.iva)}</select></div>
+        <div class="pr-linea-total"><label>Importe</label><b id="pr-importe-${l.id}"></b></div></div>
+      <div class="pr-linea-pie"><span id="pr-aviso-${l.id}"></span>${fijo ? '' : `<span>${tarifas.length > 1 ? tarifas.map(([k, t]) => `<button class="pr-enlace" onclick="prTarifa('${l.id}','${k}')">${t} ${fmt(p.datos[k])}</button>`).join(' · ') : ''}${p ? '' : `<button class="pr-enlace" onclick="prAlBanco('${l.id}')">Guardar en el banco de precios</button>`}</span>`}</div>
+    </div>`;
+  }).join('') || '<div class="empty-state">Añade las partidas del presupuesto.</div>';
+  prPintarTotales();
+}
+function prLinea(id, campo, valor) {
+  const f = prActual();
+  f.datos.lineas.find(l => l.id === id)[campo] = valor;
+  prCambio('presupuesto', f);
+  if (!['nombre', 'detalle'].includes(campo)) prPintarTotales();
+}
+function prPintarTotales() {
+  const d = prActual().datos, t = prTotales(d), objetivo = prObjetivo(d);
+  d.lineas.forEach(l => {
+    document.getElementById('pr-importe-' + l.id).textContent = fmt(prLineaTotal(l));
+    const p = l.partida && PR.fichas.partida[l.partida], aviso = document.getElementById('pr-aviso-' + l.id);
+    const bajo = p && p.datos.precio_min != null && l.precio != null && l.precio < p.datos.precio_min;
+    const perdida = l.coste != null && l.precio != null && l.precio < l.coste;
+    aviso.innerHTML = perdida ? '<span style="color:var(--red);">Cobras menos de lo que te cuesta.</span>'
+      : bajo ? `<span style="color:var(--red);">Por debajo de tu precio mínimo (${fmt(p.datos.precio_min)}).</span>`
+      : l.coste > 0 && l.precio ? `Margen ${prPct(prMargen(l.precio, l.coste))}` : '';
+  });
+  const fila = (x, y, fuerte) => `<div class="pr-total${fuerte ? ' pr-total-fuerte' : ''}"><span>${x}</span><span>${y}</span></div>`;
+  document.getElementById('pr-totales').innerHTML = (t.descuento ? fila('Suma de partidas', fmt(t.suma)) + fila(`Descuento (${prPct(d.descuento)})`, '−' + fmt(t.descuento)) : '')
+    + fila('Base imponible', fmt(t.base)) + t.ivas.map(i => i.tipo ? fila(`IVA ${i.tipo} %${t.ivas.length > 1 ? ' de ' + fmt(i.base) : ''}`, fmt(i.cuota)) : fila('Sin IVA' + (t.ivas.length > 1 ? ' (' + fmt(i.base) + ')' : ''), fmt(0))).join('') + fila('Total', fmt(t.total), true)
+    + (t.ivas.some(i => i.tipo === 10) ? '<p class="pr-nota" style="margin-top:10px;">El 10 % vale para reformar viviendas de más de 2 años si tus materiales no pasan del 40 % de la base y el cliente paga por banco o tarjeta, no en efectivo. Si dudas, pregunta a tu gestoría.</p>' : '')
+    + (t.ivas.some(i => i.tipo === 0) ? '<p class="pr-nota" style="margin-top:10px;">Sin IVA solo cuando trabajas para otra empresa en una obra nueva o de rehabilitación. Si dudas, pregunta a tu gestoría.</p>' : '');
+  const color = t.margen == null ? 'var(--accent)' : t.beneficio < 0 || (objetivo != null && t.margen < objetivo) ? 'var(--red)' : 'var(--green)';
+  document.getElementById('pr-margen').innerHTML = `<h3>Lo que ganas (solo lo ves tú)</h3>
+    <div style="font-family:'Bebas Neue',sans-serif;font-size:34px;color:${color};">${t.margen == null ? (t.base ? 'Faltan costes' : '—') : prPct(t.margen) + ' · ' + fmt(t.beneficio)}</div>
+    ${fila('Cobras, sin IVA', fmt(t.base))}${fila('Te cuesta', fmt(t.coste) + (t.sinCoste ? ' + lo que falta' : ''))}
+    <p class="pr-nota" style="margin-top:10px;">${t.sinCoste ? `No has puesto tu coste en ${t.sinCoste === 1 ? '1 partida' : t.sinCoste + ' partidas'}. Hasta entonces no se puede saber el margen.`
+      : objetivo != null && t.margen != null ? (t.margen < objetivo ? `Por debajo de tu margen del ${prPct(objetivo)} para este tipo de trabajo. Para llegar tendrías que cobrar ${fmt(t.coste * (1 + objetivo / 100))} sin IVA.` : `Llega a tu margen del ${prPct(objetivo)} para este tipo de trabajo.`) : ''}</p>`;
+}
+function prAnadirLinea(idPartida) {
+  const f = prActual(), p = idPartida && PR.fichas.partida[idPartida].datos;
+  const detalle = p ? [p.descripcion, p.incluye && 'Incluye: ' + p.incluye, p.no_incluye && 'No incluye: ' + p.no_incluye].filter(Boolean).join('\n') : '';
+  const l = { id: crypto.randomUUID(), partida: idPartida || null, nombre: p ? p.nombre : '', detalle, ud: p ? p.ud : 'ud', cant: 1, precio: p ? p.precio ?? null : null, coste: p ? prCostePartida(p) : null, iva: null };
+  f.datos.lineas.push(l);
+  prCambio('presupuesto', f);
+  document.getElementById('pr-buscar').value = '';
+  prPintarBusqueda();
+  prPintarLineas();
+  const destino = document.getElementById(p ? 'pr-cant-' + l.id : 'pr-lineas').closest('.pr-linea') || document.querySelector('#pr-lineas .pr-linea:last-child');
+  destino.scrollIntoView({ block: 'center' });
+  if (p) document.getElementById('pr-cant-' + l.id).select(); else destino.querySelector('input').focus();
+}
+function prQuitarLinea(id) { const f = prActual(); f.datos.lineas = f.datos.lineas.filter(l => l.id !== id); prCambio('presupuesto', f); prPintarLineas(); }
+function prMover(id, paso) {
+  const f = prActual(), ls = f.datos.lineas, i = ls.findIndex(l => l.id === id);
+  [ls[i], ls[i + paso]] = [ls[i + paso], ls[i]];
+  prCambio('presupuesto', f);
+  prPintarLineas();
+}
+function prTarifa(id, campo) {
+  const l = prActual().datos.lineas.find(x => x.id === id);
+  prLinea(id, 'precio', PR.fichas.partida[l.partida].datos[campo]);
+  prPintarLineas();
+}
+function prBuscarPartidas(texto) {
+  const palabras = _sinAcentos(texto).split(/\s+/).filter(Boolean);
+  return prLista('partida').filter(f => { const t = _sinAcentos([f.datos.codigo, f.datos.nombre, f.datos.descripcion, f.datos.capitulo].join(' ')); return palabras.every(p => t.includes(p)); })
+    .sort((a, b) => a.datos.codigo.localeCompare(b.datos.codigo, 'es', { numeric: true }));
+}
+function prPintarBusqueda() {
+  const texto = document.getElementById('pr-buscar').value.trim(), caja = document.getElementById('pr-encontradas');
+  if (!texto) { caja.innerHTML = ''; return; }
+  const hay = prBuscarPartidas(texto);
+  caja.innerHTML = hay.slice(0, 12).map(f => `<button class="pr-encontrada" onclick="prAnadirLinea('${f.id}')"><span><small>${escaparHtml(f.datos.codigo)} · ${escaparHtml(f.datos.ud)}</small><br>${escaparHtml(f.datos.nombre)}</span><b>${f.datos.precio == null ? 'sin precio' : fmt(f.datos.precio)}</b></button>`).join('')
+    + (hay.length > 12 ? `<p class="pr-nota">Hay ${hay.length - 12} más. Escribe algo más para encontrarla.</p>` : hay.length ? '' : '<p class="pr-nota">No está en tu banco de precios. Añádela como partida en blanco.</p>');
+}
+
+// ---------- Seguimiento ----------
+function prEstado(estado) {
+  const f = prActual(), d = f.datos;
+  if (d.estado === 'aceptado' && d.obra_creada && !confirm(`La obra "${d.obra_creada.nombre}" seguirá en Obras Propias. Si no la quieres, bórrala allí. ¿Volver a pendiente?`)) return;
+  d.estado = estado;
+  if (estado === 'aceptado') d.respondido = prHoy(); else { delete d.respondido; delete d.rechazo; delete d.obra_creada; }
+  if (estado === 'borrador') delete d.enviado;
+  prCambio('presupuesto', f, 0);
+  prPintar();
+}
+function prMarcarEnviado() {
+  const d = prActual().datos, t = prTotales(d);
+  const faltan = [!d.cliente.nombre.trim() && 'el nombre del cliente', !d.lineas.length && 'las partidas', d.lineas.some(l => !l.nombre.trim()) && 'el nombre de alguna partida'].filter(Boolean);
+  if (faltan.length) { alert('Antes de enviarlo falta poner ' + faltan.join(' y ') + '.'); return; }
+  const ojo = [d.lineas.some(l => !prLineaTotal(l)) && 'Hay partidas a 0 €.', t.sinCoste && 'Hay partidas sin tu coste, así que no sabes el margen.', !t.sinCoste && t.beneficio < 0 && 'Con estos precios pierdes dinero.',
+    t.margen != null && t.beneficio >= 0 && prObjetivo(d) != null && t.margen < prObjetivo(d) && 'El margen está por debajo del que te has marcado.'].filter(Boolean);
+  if (ojo.length && !confirm(ojo.join('\n') + '\n\n¿Marcarlo como enviado igualmente?')) return;
+  d.enviado = prHoy();
+  prEstado('pendiente');
+}
+function prRechazar() {
+  const f = prActual();
+  f.datos.estado = 'rechazado';
+  f.datos.respondido = prHoy();
+  f.datos.rechazo = { motivo: document.getElementById('pr-motivo').value, detalle: document.getElementById('pr-motivo-detalle').value.trim() };
+  prCambio('presupuesto', f, 0);
+  prPintar();
+}
+async function prEliminar(tipo, f) {
+  f.borrado = true;
+  prCambio(tipo, f, 0);
+  await prGuardar(f);
+  if (f.sucia) { f.borrado = false; clearTimeout(f.reloj); f.sucia = false; alert('No se ha podido eliminar. Prueba otra vez.'); return false; }
+  delete PR.fichas[tipo][f.id];
+  return true;
+}
+async function prEliminarPresupuesto() {
+  const f = prActual();
+  if (!confirm(`¿Eliminar el presupuesto ${f.datos.numero}?`)) return;
+  if (await prEliminar('presupuesto', f)) prIr('lista');
+}
+
+// ---------- Paso a obra ----------
+function prHtmlObra(f) {
+  const d = f.datos;
+  if (d.estado !== 'aceptado') return '';
+  if (!d.obra_creada) {
+    const mes = getMesKey(new Date()), meses = [...new Set([...getMonthKeys(), mes])].sort().reverse();
+    return `<div id="pr-obra-form" class="form-section hidden"><h3>Pasar a obra</h3><div class="form-row">
+      <div><label for="pr-obra-nombre">Nombre de la obra</label><input type="text" id="pr-obra-nombre" list="pr-obras" autocomplete="off" value="${escaparHtml(d.obra)}"><datalist id="pr-obras">${prOpciones(getObrasPropiasConocidas())}</datalist></div>
+      <div><label for="pr-obra-mes">Mes</label><select id="pr-obra-mes">${prOpciones(meses.map(k => [k, getMesLabel(k)]), mes)}</select></div></div>
+      <p class="pr-nota" style="margin-bottom:12px;">Aparecerá en Obras Propias con ${fmt(prTotales(d).base)} de presupuesto, sin IVA. Los trabajadores ven este nombre en el móvil: pon el de la obra, no el del cliente.</p>
+      <button class="btn btn-primary" onclick="prPasarAObra()">Crear la obra</button></div>`;
+  }
+  const o = d.obra_creada, t = prTotales(d), r = prCosteReal(o.nombre);
+  const caja = (l, v, c) => `<div class="obra-metric"><div class="m-label">${l}</div><div class="m-value" style="color:${c};">${v}</div></div>`;
+  return `<div class="form-section"><h3>Cómo va la obra: ${escaparHtml(o.nombre)}</h3><div class="obra-metrics">
+    ${caja('Presupuesto, sin IVA', fmt(t.base), 'var(--blue)')}${caja('Coste previsto', t.sinCoste ? 'Faltan costes' : fmt(t.coste), 'var(--muted)')}${caja(`Gastado hasta hoy (${prCantidad(r.horas).replace(/,00$/, '')} h)`, fmt(r.total), 'var(--red)')}${caja('Queda', fmt(t.base - r.total), t.base - r.total >= 0 ? 'var(--green)' : 'var(--red)')}</div>
+    <p class="pr-nota" style="margin-top:10px;">Suma los partes de esta obra y los gastos del banco que llevan su nombre, de todos los meses.</p></div>`;
+}
+function prCosteReal(nombre) {
+  let horas = 0, total = 0;
+  getMonthKeys().forEach(k => {
+    (DATA[k].registros || []).filter(r => r.tipo === 'propia' && r.obra === nombre).forEach(r => { horas += r.horas; total += calcWorkerCost(r.trabajador, r.horas, r.tipo, r.obra); });
+    (DATA[k].movimientos || []).filter(m => m.tipo === 'gasto' && m.desc && m.desc.toLowerCase().includes(nombre.toLowerCase())).forEach(m => { total += m.importe; });
+  });
+  return { horas, total };
+}
+function prPasarAObra() {
+  const f = prActual(), base = prTotales(f.datos).base;
+  // Sin unir a la nube, este navegador puede tener solo los datos de serie
+  if (!nubeActiva) { alert('Antes de crear la obra, sube tus datos del panel a la nube con "Guardar en la nube", abajo a la izquierda.'); return; }
+  const escrito = normalizarObra(document.getElementById('pr-obra-nombre').value), mes = document.getElementById('pr-obra-mes').value;
+  if (!escrito) { alert('Pon el nombre de la obra.'); return; }
+  // Si ya existe escrita de otra forma, se usa la que ya hay
+  const nombre = getObrasPropiasConocidas().find(o => _sinAcentos(o).trim() === _sinAcentos(escrito)) || escrito;
+  if (!DATA[mes]) DATA[mes] = { registros: [], movimientos: [], obras: [] };
+  if (!DATA[mes].obras) DATA[mes].obras = [];
+  const ya = DATA[mes].obras.find(o => o.nombre === nombre);
+  if (ya && ya.presupuesto) {
+    if (!confirm(`"${nombre}" ya tiene ${fmt(ya.presupuesto)} de presupuesto en ${getMesLabel(mes)}. ¿Sumarle estos ${fmt(base)}?`)) return;
+    ya.presupuesto = prCent(ya.presupuesto + base);
+  } else if (ya) ya.presupuesto = base;
+  else DATA[mes].obras.push({ nombre, presupuesto: base });
+  saveData();
+  buildMonthSelector();
+  movilSincronizarObras();
+  f.datos.obra_creada = { nombre, mes };
+  prCambio('presupuesto', f, 0);
+  prPintar();
+}
+
+// ---------- Banco de precios ----------
+function prPintarBanco() {
+  prPagina().innerHTML = prCabecera('BANCO DE PRECIOS', 'Tus partidas, con lo que te cuestan y lo que cobras. Precios sin IVA',
+    `<button class="btn nube-segundo" onclick="prIr('lista')">← Presupuestos</button><button class="btn btn-primary" onclick="prNuevaPartida()">+ Nueva partida</button>`)
+    + `<div class="filters-bar"><input type="search" placeholder="Buscar partida" aria-label="Buscar partida" style="width:260px;" value="${escaparHtml(PR.texto)}" oninput="PR.texto=this.value;prPintarPartidas()">
+      <select aria-label="Familia" style="width:auto;" onchange="PR.capitulo=this.value;prPintarPartidas()">${prOpciones([['', 'Todas las familias'], ['provisional', 'Provisionales'], ['sincoste', 'Sin coste'], ...new Set([...Object.values(PR_CAPITULOS), ...prLista('partida').map(f => f.datos.capitulo)])], PR.capitulo)}</select></div>
+    <div class="table-wrap"><div style="overflow-x:auto;"><table><thead><tr><th>Código</th><th>Partida</th><th>Ud.</th><th class="pr-der">Coste</th><th class="pr-der">Mínimo</th><th class="pr-der">Recomendado</th><th class="pr-der">Premium</th><th class="pr-der">Margen</th><th>Usada</th></tr></thead><tbody id="pr-partidas"></tbody></table></div></div>`;
+  prPintarPartidas();
+}
+function prPintarPartidas() {
+  const euro = n => n == null ? '<span class="pr-nota">—</span>' : fmt(n);
+  document.getElementById('pr-partidas').innerHTML = prBuscarPartidas(PR.texto).filter(f => !PR.capitulo || (PR.capitulo === 'provisional' ? f.datos.provisional : PR.capitulo === 'sincoste' ? prCostePartida(f.datos) == null : f.datos.capitulo === PR.capitulo)).map(f => {
+    const p = f.datos, c = prCostePartida(p), u = prUsos(f.id);
+    return `<tr style="cursor:pointer;" onclick="prIr('partida','${f.id}')"><td><button class="pr-enlace">${escaparHtml(p.codigo)}</button></td><td>${escaparHtml(p.nombre)}${p.provisional ? ' <span class="badge" style="color:var(--accent);border:1px solid var(--accent);">Provisional</span>' : ''}</td><td>${escaparHtml(p.ud)}</td><td class="pr-der">${euro(c)}</td><td class="pr-der">${euro(p.precio_min)}</td><td class="pr-der"><b>${euro(p.precio)}</b></td><td class="pr-der">${euro(p.precio_premium)}</td><td class="pr-der">${prPct(prMargen(p.precio, c))}</td><td>${u.veces ? `${u.veces} ${u.veces === 1 ? 'vez' : 'veces'}<div class="pr-nota" style="white-space:nowrap;">${u.aceptado} sí · ${u.rechazado} no</div>` : '<span class="pr-nota">—</span>'}</td></tr>`;
+  }).join('') || '<tr><td colspan="9"><div class="empty-state">No hay partidas que mostrar.</div></td></tr>';
+}
+function prCodigo(capitulo) {
+  const pre = Object.keys(PR_CAPITULOS).find(k => PR_CAPITULOS[k] === capitulo) || 'VA';
+  const n = prLista('partida').map(f => String(f.datos.codigo).match(/^([A-Z]+)-?(\d+)$/)).filter(m => m && m[1] === pre).map(m => +m[2]);
+  return pre + String(Math.max(0, ...n) + 1).padStart(2, '0');
+}
+function prNuevaPartida(datos, linea) {
+  PR.vista = 'partida'; PR.id = null;
+  PR.nueva = { datos: { nombre: '', descripcion: '', ud: 'ud', capitulo: 'Varios', ...datos }, linea, vuelta: linea ? PR.vueltaA : null };
+  prPintar();
+  window.scrollTo(0, 0);
+}
+function prAlBanco(idLinea) {
+  const l = prActual().datos.lineas.find(x => x.id === idLinea);
+  PR.vueltaA = PR.id;
+  prNuevaPartida({ nombre: l.nombre, descripcion: l.detalle, ud: l.ud, precio: l.precio, coste_total: l.coste, provisional: true }, idLinea);
+}
+function prPintarPartida() {
+  const nueva = PR.nueva, f = nueva ? null : PR.fichas.partida[PR.id], p = (nueva || f).datos;
+  const val = v => escaparHtml(v ?? '');
+  const num = (k, label) => `<div><label for="pp-${k}">${label}</label><input type="number" step="any" min="0" id="pp-${k}" value="${val(p[k])}" oninput="prPintarCostePartida()"></div>`;
+  const texto = (k, label, filas) => `<div><label for="pp-${k}">${label}</label><textarea id="pp-${k}" rows="${filas || 2}">${val(p[k])}</textarea></div>`;
+  const volver = nueva && nueva.vuelta ? `prIr('presupuesto','${nueva.vuelta}')` : `prIr('banco')`;
+  const u = f && prUsos(f.id);
+  prPagina().innerHTML = prCabecera(nueva ? 'NUEVA PARTIDA' : escaparHtml(p.codigo), f ? `Creada el ${prFecha(p.creada)} · Última revisión ${prFecha(p.revisada)}${u.veces ? ` · En ${u.veces} ${u.veces === 1 ? 'presupuesto' : 'presupuestos'} (${u.aceptado} sí, ${u.rechazado} no)` : ''}` : 'El código se pone solo',
+    `<button class="btn nube-segundo" onclick="${volver}">← Volver sin guardar</button><button class="btn btn-primary" id="pp-guardar" onclick="prGuardarPartida()">Guardar</button>`)
+    + `<div id="pp-aviso" role="alert"></div>
+    <div class="form-section"><div class="form-row"><div style="grid-column:span 2;"><label for="pp-nombre">Nombre</label><input type="text" id="pp-nombre" value="${val(p.nombre)}"></div>
+        <div><label for="pp-capitulo">Familia</label><select id="pp-capitulo">${prOpciones([...new Set([...Object.values(PR_CAPITULOS), p.capitulo])], p.capitulo)}</select></div>
+        <div><label for="pp-ud">Unidad</label><select id="pp-ud">${prOpciones([...new Set([...PR_UNIDADES, p.ud])], p.ud)}</select></div></div>
+      ${texto('descripcion', 'Descripción (la verá el cliente)', 4)}<div class="form-row" style="margin-top:12px;">${texto('incluye', 'Incluye')}${texto('no_incluye', 'No incluye')}</div></div>
+    <div class="form-section"><h3>Lo que te cuesta, por unidad</h3><div class="form-row">${num('mano_obra', 'Mano de obra (€)')}${num('materiales', 'Materiales (€)')}${num('subcontratas', 'Subcontratas (€)')}${num('coste_total', 'O el total, sin separar (€)')}<div><label for="pp-tiempo">Tiempo medio</label><input type="text" id="pp-tiempo" value="${val(p.tiempo)}" placeholder="ej: 1,5 jornales"></div></div><p class="pr-nota" id="pp-coste"></p></div>
+    <div class="form-section"><h3>Lo que cobras, por unidad y sin IVA</h3><div class="form-row">${num('precio_min', 'Precio mínimo (€)')}${num('precio', 'Precio recomendado (€)')}${num('precio_premium', 'Precio premium (€)')}</div><p class="pr-nota" id="pp-margen"></p>
+      ${f ? `<div style="margin-top:12px;"><label for="pp-motivo">Si cambias un precio o un coste, ¿por qué?</label><input type="text" id="pp-motivo" placeholder="ej: ha subido el azulejo"></div>` : ''}</div>
+    <div class="form-section">${texto('observaciones', 'Observaciones tuyas', 3)}<label class="filtro-notas" style="margin-top:12px;text-transform:none;letter-spacing:0;"><input type="checkbox" id="pp-provisional"${p.provisional ? ' checked' : ''}> Provisional (precio sin confirmar)</label></div>
+    ${f && (p.cambios || []).length ? `<div class="form-section"><h3>Cambios de precio</h3>${[...p.cambios].reverse().map(c => `<p style="margin-bottom:8px;"><b>${prFecha(c.fecha)}</b> · ${escaparHtml(c.motivo)}<br><span class="pr-nota">${escaparHtml(c.antes)}</span></p>`).join('')}</div>` : ''}
+    ${f ? `<button class="btn btn-danger" onclick="prEliminarPartida()">Eliminar del banco</button>` : ''}`;
+  prPintarCostePartida();
+}
+function prLeerPartida() {
+  const p = {};
+  ['nombre', 'capitulo', 'ud', 'descripcion', 'incluye', 'no_incluye', 'tiempo', 'observaciones'].forEach(k => { p[k] = document.getElementById('pp-' + k).value.trim(); });
+  ['mano_obra', 'materiales', 'subcontratas', 'coste_total', 'precio_min', 'precio', 'precio_premium'].forEach(k => { p[k] = prNum(document.getElementById('pp-' + k).value); });
+  p.provisional = document.getElementById('pp-provisional').checked;
+  return p;
+}
+function prPintarCostePartida() {
+  const p = prLeerPartida(), c = prCostePartida(p);
+  const total = document.getElementById('pp-coste_total'), separado = [p.mano_obra, p.materiales, p.subcontratas].some(x => x != null);
+  total.disabled = separado;
+  document.getElementById('pp-coste').textContent = c == null ? 'Sin coste no se puede saber cuánto ganas con esta partida.' : `Coste total: ${fmt(c)}`;
+  document.getElementById('pp-margen').textContent = c == null ? '' : [['precio_min', 'mínimo'], ['precio', 'recomendado'], ['precio_premium', 'premium']].filter(([k]) => p[k]).map(([k, t]) => `Con el ${t} ganas ${fmt(p[k] - c)} (${prPct(prMargen(p[k], c))})`).join(' · ');
+}
+// Parecidas: comparten la mayoría de las palabras que importan
+function prParecidas(nombre, id) {
+  const vacias = new Set(['de', 'del', 'la', 'el', 'los', 'las', 'y', 'e', 'en', 'con', 'sin', 'por', 'para', 'a', 'un', 'una', 'colocacion', 'suministro', 'instalacion']);
+  const raices = t => new Set(_sinAcentos(t).split(/[^a-z0-9]+/).filter(x => x.length > 1 && !vacias.has(x)).map(x => x.replace(/(es|s)$/, '').slice(0, 7)));
+  const a = raices(nombre);
+  return a.size ? prLista('partida').filter(f => { if (f.id === id) return false; const b = raices(f.datos.nombre); const comunes = [...a].filter(x => b.has(x)).length; return comunes / Math.max(1, Math.min(a.size, b.size)) >= 0.75 && comunes / Math.max(a.size, b.size) >= 0.5; }) : [];
+}
+async function prGuardarPartida(aunqueSeParezca) {
+  const nueva = PR.nueva, p = prLeerPartida(), aviso = document.getElementById('pp-aviso');
+  const decir = html => { aviso.innerHTML = `<div class="alert">${html}</div>`; window.scrollTo(0, 0); };
+  if (!p.nombre) { decir('Pon el nombre de la partida.'); return; }
+  if (p.precio_min != null && p.precio != null && p.precio_min > p.precio) { decir('El precio mínimo no puede ser mayor que el recomendado.'); return; }
+  if (p.precio_premium != null && p.precio != null && p.precio_premium < p.precio) { decir('El precio premium no puede ser menor que el recomendado.'); return; }
+  let f;
+  if (nueva) {
+    const iguales = prParecidas(p.nombre);
+    if (iguales.length && !aunqueSeParezca) {
+      decir(`Ya existe una partida parecida. ¿Quieres usar o actualizar esa, o crear una nueva?<div class="pr-botones" style="margin-top:10px;">${iguales.slice(0, 4).map(x => `<button class="btn btn-sm nube-segundo" onclick="${nueva.linea ? `prUsarExistente('${x.id}')` : `prIr('partida','${x.id}')`}">${escaparHtml(x.datos.codigo)} ${escaparHtml(x.datos.nombre)}</button>`).join('')}<button class="btn btn-sm btn-primary" onclick="prGuardarPartida(true)">Crear una nueva</button></div>`);
+      return;
+    }
+    f = prNueva('partida', crypto.randomUUID(), { ...p, codigo: prCodigo(p.capitulo), creada: prHoy(), revisada: prHoy(), cambios: [] });
+  } else {
+    f = PR.fichas.partida[PR.id];
+    const antes = f.datos, claves = { precio_min: 'mínimo', precio: 'recomendado', precio_premium: 'premium' };
+    const cambia = Object.keys(claves).some(k => (antes[k] ?? null) !== p[k]) || prCostePartida(antes) !== prCostePartida(p);
+    const motivo = document.getElementById('pp-motivo').value.trim();
+    if (cambia && !motivo) { decir('Has cambiado un precio o un coste. Escribe por qué, para acordarte más adelante.'); document.getElementById('pp-motivo').focus({ preventScroll: true }); return; }
+    const euro = n => n == null ? 'sin poner' : fmt(n);
+    f.datos = { ...antes, ...p, revisada: prHoy(), cambios: [...(antes.cambios || []), ...(cambia ? [{ fecha: prHoy(), motivo, antes: `Antes: coste ${euro(prCostePartida(antes))}, ` + Object.keys(claves).map(k => `${claves[k]} ${euro(antes[k])}`).join(', ') }] : [])] };
+  }
+  document.getElementById('pp-guardar').disabled = true;
+  prCambio('partida', f, 0);
+  await prGuardar(f);
+  // Otro equipo pudo coger ese código a la vez
+  for (let i = 0; i < 5 && f.fallo === 'repetido'; i++) { f.fallo = ''; await prCargar(); f.datos.codigo = prCodigo(p.capitulo); await prGuardar(f); }
+  if (f.fallo === 'cambiado') { alert('Esta partida se ha cambiado en otro equipo. Se abre la versión nueva: repite tu cambio.'); PR.id = f.id; f.sucia = false; f.version = 0; f.fallo = ''; await prCargar(); prPintar(); return; }
+  if (f.sucia) alert('Ahora mismo no hay conexión. No cierres la página: la partida se guardará sola.');
+  if (nueva && nueva.linea) prUsarExistente(f.id); else prIr('banco');
+}
+// Une la línea del presupuesto con la partida del banco, sin tocar su precio
+function prUsarExistente(idPartida) {
+  const { linea, vuelta } = PR.nueva, f = PR.fichas.presupuesto[vuelta];
+  const l = f.datos.lineas.find(x => x.id === linea);
+  l.partida = idPartida;
+  if (l.coste == null) l.coste = prCostePartida(PR.fichas.partida[idPartida].datos);
+  prCambio('presupuesto', f, 0);
+  prIr('presupuesto', vuelta);
+}
+async function prEliminarPartida() {
+  const f = PR.fichas.partida[PR.id];
+  if (!confirm(`¿Eliminar "${f.datos.nombre}" del banco? Los presupuestos que ya la usan no cambian.`)) return;
+  if (await prEliminar('partida', f)) prIr('banco');
+}
+
+// ---------- Datos de la empresa ----------
+function prPintarAjustes() {
+  const a = prAjustes();
+  const campo = (k, label, tipo) => `<div><label for="pa-${k}">${label}</label><input type="${tipo || 'text'}" step="any" id="pa-${k}" value="${escaparHtml(a[k] ?? '')}"></div>`;
+  prPagina().innerHTML = prCabecera('DATOS DE LA EMPRESA', 'Salen en el PDF que recibe el cliente', `<button class="btn nube-segundo" onclick="prIr('lista')">← Volver sin guardar</button><button class="btn btn-primary" onclick="prGuardarAjustes(this)">Guardar</button>`)
+    + `<div class="form-section"><div class="form-row">${campo('nombre', 'Nombre de la empresa')}${campo('nif', 'NIF')}${campo('telefono', 'Teléfono')}${campo('email', 'Correo')}</div><div class="form-row">${campo('direccion', 'Dirección')}${campo('poblacion', 'Código postal y localidad')}${campo('iban', 'Cuenta para las transferencias (IBAN)')}</div>
+      <label for="pa-logo">Logo</label><div class="pr-botones"><img id="pa-logo-ver" alt="Logo" src="${escaparHtml(a.logo || '')}" style="max-height:60px;background:#fff;padding:4px;border-radius:6px;${a.logo ? '' : 'display:none;'}"><input type="file" id="pa-logo" accept="image/png,image/jpeg,image/webp" style="width:auto;" onchange="prLeerLogo(this)"></div></div>
+    <div class="form-section"><h3>En los presupuestos nuevos</h3><div class="form-row">${campo('validez', 'Válidos durante (días)', 'number')}</div><h3>Margen que quieres ganar sobre tu coste (%)</h3><div class="form-row">${Object.entries(PR_TRABAJOS).map(([k, t]) => `<div><label for="pa-margen-${k}">${t}</label><input type="number" min="0" step="any" id="pa-margen-${k}" value="${(a.margenes || {})[k] ?? ''}"></div>`).join('')}</div>
+      <label for="pa-condiciones">Condiciones (forma de pago, qué no incluye...)</label><textarea id="pa-condiciones" rows="8">${escaparHtml(a.condiciones || '')}</textarea></div>`;
+}
+async function prLeerLogo(input) {
+  if (!input.files[0]) return;
+  try {
+    const img = await createImageBitmap(input.files[0]), escala = Math.min(1, 600 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * escala); c.height = Math.round(img.height * escala);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const ver = document.getElementById('pa-logo-ver');
+    ver.src = c.toDataURL('image/png'); ver.style.display = '';
+  } catch (e) { alert('No se ha podido leer esa imagen. Prueba con un PNG o un JPG.'); }
+}
+async function prGuardarAjustes(boton) {
+  const a = { ...prAjustes() };
+  ['nombre', 'nif', 'telefono', 'email', 'direccion', 'poblacion', 'iban', 'condiciones'].forEach(k => { a[k] = document.getElementById('pa-' + k).value.trim(); });
+  a.validez = prNum(document.getElementById('pa-validez').value);
+  a.margenes = Object.fromEntries(Object.keys(PR_TRABAJOS).map(k => [k, prNum(document.getElementById('pa-margen-' + k).value)]));
+  if (Object.values(a.margenes).some(m => m < 0)) { alert('Los márgenes no pueden ser negativos.'); return; }
+  const logo = document.getElementById('pa-logo-ver').getAttribute('src');
+  if (logo) a.logo = logo;
+  boton.disabled = true;
+  const f = PR.fichas.ajustes.empresa || prNueva('ajustes', 'empresa', a);
+  f.datos = a;
+  prCambio('ajustes', f, 0);
+  await prGuardar(f);
+  if (f.fallo === 'cambiado') { f.sucia = false; f.version = 0; f.fallo = ''; await prCargar(); alert('Estos datos se han cambiado en otro equipo. Revísalos y vuelve a guardar.'); prPintar(); return; }
+  if (f.sucia) alert('Ahora mismo no hay conexión. No cierres la página: se guardará solo.');
+  prIr('lista');
+}
+
+// ---------- PDF para el cliente ----------
+// Se cargan solo al pedir el PDF; integrity asegura que son los archivos comprobados
+const PR_PDF_LIBS = [
+  ['https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js', 'sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3'],
+  ['https://cdn.jsdelivr.net/npm/jspdf-autotable@5.0.9/dist/jspdf.plugin.autotable.min.js', 'sha384-A77YsHWitrPuAj8E0AuB033EXzymUxIajnWKPzrrzqFoYYSCEpFennDUjMG2R1L3']
+];
+async function prCargarPdf() {
+  for (const [src, integrity] of PR_PDF_LIBS) {
+    if (document.querySelector(`script[src="${src}"][data-listo]`)) continue;
+    await new Promise((ok, mal) => {
+      const s = document.createElement('script');
+      Object.assign(s, { src, integrity, crossOrigin: 'anonymous', onload: () => { s.dataset.listo = '1'; ok(); }, onerror: () => { s.remove(); mal(new Error('No hay conexión para preparar el PDF.')); } });
+      document.head.appendChild(s);
+    });
+  }
+}
+// La letra del PDF no tiene todos los signos: se cambian por uno parecido
+function prTextoPdf(t) {
+  return String(t ?? '').normalize('NFC').replace(/[\u00a0\u202f\u2009]/g, ' ').replace(/≤\s*/g, 'máx. ').replace(/≥\s*/g, 'mín. ').replace(/[→➜]/g, '-').replace(/−/g, '-').replace(/✓|✔/g, '-').replace(/ﬁ/g, 'fi').replace(/ﬂ/g, 'fl').replace(/\t/g, ' ').replace(/\r/g, '')
+    .replace(/[^\n\x20-\x7e\xa1-\xff€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]/g, '');
+}
+async function prPdf(boton) {
+  const f = prActual(), a = prAjustes();
+  if (!a.nombre && !confirm('Todavía no has puesto los datos de tu empresa, así que el PDF saldrá sin ellos. ¿Descargarlo igualmente?')) return;
+  boton.disabled = true;
+  try {
+    await prCargarPdf();
+    prCrearPdf(f.datos, a).save(`Presupuesto ${f.datos.numero}${f.datos.cliente.nombre ? ' - ' + f.datos.cliente.nombre.replace(/[\\/:*?"<>|]/g, ' ').trim() : ''}.pdf`);
+  } catch (err) { alert('No se ha podido hacer el PDF: ' + (err.message || err)); }
+  boton.disabled = false;
+}
+function prCrearPdf(d, a) {
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4' }), T = prTextoPdf, t = prTotales(d);
+  const izq = 15, der = 195, gris = [110, 110, 110], negro = [30, 30, 30], linea = [215, 215, 215];
+  const eur = n => T((n || 0).toLocaleString('es-ES', { style: 'currency', currency: 'EUR', useGrouping: 'always' }));
+  const letra = (tam, negrita, color) => { doc.setFont('helvetica', negrita ? 'bold' : 'normal'); doc.setFontSize(tam); doc.setTextColor(...(color || negro)); };
+  const parrafo = (txt, x, y, ancho, alto) => { const ls = doc.splitTextToSize(T(txt), ancho); ls.forEach((l, i) => doc.text(l, x, y + i * alto)); return y + ls.length * alto; };
+  doc.setProperties({ title: T('Presupuesto ' + d.numero) });
+  // Empresa
+  let y = 20, yIzq = 16;
+  if (a.logo) {
+    const p = doc.getImageProperties(a.logo), e = Math.min(60 / p.width, 26 / p.height);
+    doc.addImage(a.logo, 'PNG', izq, 13, p.width * e, p.height * e);
+    yIzq = 13 + p.height * e;
+  }
+  letra(11, true); y = parrafo(a.nombre || '', 115, y - 2, 80, 5);
+  letra(9, false, gris);
+  [a.nif, a.direccion, a.poblacion, a.telefono && 'Telf. ' + a.telefono, a.email].filter(Boolean).forEach(x => { y = parrafo(x, 115, y, 80, 4.4); });
+  // Cliente y número
+  y = Math.max(y, yIzq) + 10;
+  const c = d.cliente, arriba = y;
+  letra(9, true, gris); doc.text('CLIENTE', izq, y); doc.text('PRESUPUESTO', 115, y);
+  letra(11, true); let yc = parrafo(c.nombre || '', izq, y + 6, 90, 5);
+  letra(9, false);
+  [c.nif, c.direccion, c.telefono && 'Telf. ' + c.telefono, c.email].filter(Boolean).forEach(x => { yc = parrafo(x, izq, yc, 90, 4.4); });
+  if (d.obra || d.direccion_obra) yc = parrafo('Obra: ' + [d.obra, d.direccion_obra].filter(Boolean).join(', '), izq, yc + 1, 90, 4.4);
+  y = arriba + 6;
+  [['Número', d.numero], ['Fecha', prFecha(d.fecha)], ...(d.validez ? [['Válido hasta', prFecha(prVence(d))]] : [])].forEach(([k, v]) => { letra(9, false, gris); doc.text(T(k), 115, y); letra(9, true); doc.text(T(v), der, y, { align: 'right' }); y += 5; });
+  // Partidas: el nombre en negrita y debajo lo que incluye
+  const varios = t.ivas.length > 1;
+  const filas = d.lineas.flatMap(l => {
+    const nums = [prCantidad(l.cant) + ' ' + l.ud, eur(l.precio || 0), ...(varios ? [(l.iva ?? d.iva) + ' %'] : []), eur(prLineaTotal(l))].map(T);
+    const r = [[{ content: T(l.nombre), styles: { fontStyle: 'bold' } }, ...nums]];
+    if (String(l.detalle || '').trim()) r.push([{ content: T(l.detalle).trim(), colSpan: nums.length + 1, styles: { textColor: gris, fontSize: 8.5, cellPadding: { top: 0, bottom: 3, left: 1, right: 25 } }, detalle: true }]);
+    return r;
+  });
+  const n = varios ? 5 : 4;
+  doc.autoTable({
+    startY: Math.max(yc, y) + 6, margin: { left: izq, right: 15, bottom: 20 }, theme: 'plain',
+    head: [['Concepto', 'Cantidad', 'Precio', ...(varios ? ['IVA'] : []), 'Importe']],
+    body: filas,
+    styles: { font: 'helvetica', fontSize: 9.5, textColor: negro, cellPadding: { top: 3, bottom: 1.5, left: 1, right: 1 }, valign: 'top' },
+    headStyles: { fontStyle: 'bold', fontSize: 8.5, textColor: gris, lineColor: linea, lineWidth: { bottom: 0.3 } },
+    columnStyles: Object.fromEntries(Array.from({ length: n - 1 }, (_, i) => [i + 1, { halign: 'right', cellWidth: varios && i === 2 ? 14 : 28 }])),
+    didParseCell: h => { if (h.section === 'head' && h.column.index) h.cell.styles.halign = 'right'; },
+    didDrawCell: h => { if (h.section === 'body' && h.column.index === 0 && !(h.cell.raw && h.cell.raw.detalle) && h.row.index) { doc.setDrawColor(...linea); doc.setLineWidth(0.15); doc.line(izq, h.cell.y, der, h.cell.y); } }
+  });
+  // Totales
+  y = doc.lastAutoTable.finalY + 8;
+  const hueco = alto => { if (y + alto > 277) { doc.addPage(); y = 20; } };
+  hueco(14 + t.ivas.length * 6 + (t.descuento ? 12 : 0));
+  const fila = (k, v) => { letra(9.5, false); doc.text(T(k), 115, y); doc.text(v, der, y, { align: 'right' }); y += 6; };
+  if (t.descuento) { fila('Suma de partidas', eur(t.suma)); fila(`Descuento ${prPct(d.descuento)}`, '-' + eur(t.descuento)); }
+  fila('Base imponible', eur(t.base));
+  t.ivas.forEach(i => fila(i.tipo ? `IVA ${i.tipo} %${varios ? ` de ${eur(i.base)}` : ''}` : varios ? `Sin IVA de ${eur(i.base)}` : 'IVA', eur(i.cuota)));
+  doc.setDrawColor(...negro); doc.setLineWidth(0.3); doc.line(115, y - 2.5, der, y - 2.5);
+  letra(13, true); doc.text('Total', 115, y + 3.5); doc.text(eur(t.total), der, y + 3.5, { align: 'right' });
+  y += 14;
+  // Condiciones y pago
+  const bloque = (titulo, txt) => {
+    if (!String(txt || '').trim()) return;
+    hueco(16); letra(9, true, gris); doc.text(T(titulo), izq, y); y += 5;
+    letra(9, false);
+    doc.splitTextToSize(T(txt).trim(), der - izq).forEach(l => { hueco(5); letra(9, false); doc.text(l, izq, y); y += 4.4; });
+    y += 5;
+  };
+  bloque('FORMA DE PAGO', a.iban && 'Transferencia bancaria al número de cuenta ' + a.iban);
+  bloque('CONDICIONES', d.condiciones);
+  if (t.ivas.some(i => i.tipo === 0)) bloque('IVA', 'Operación con inversión del sujeto pasivo, conforme al artículo 84.Uno.2.º f) de la Ley 37/1992 del IVA.');
+  if (t.ivas.some(i => i.tipo === 10)) bloque('IVA REDUCIDO', 'El 10 % se aplica a obras en viviendas terminadas hace más de 2 años, siempre que los materiales no superen el 40 % de la base imponible y el pago se haga por medios bancarios.');
+  hueco(30); y += 4;
+  letra(9, false, gris); doc.text('Aceptado por el cliente (nombre, fecha y firma)', izq, y);
+  doc.setDrawColor(...linea); doc.line(izq, y + 20, 95, y + 20);
+  const paginas = doc.getNumberOfPages();
+  for (let i = 1; i <= paginas; i++) { doc.setPage(i); letra(8, false, gris); doc.text(T([a.nombre, a.nif].filter(Boolean).join(' · ')), izq, 288); doc.text(`Presupuesto ${T(d.numero)} · ${i} / ${paginas}`, der, 288, { align: 'right' }); }
+  return doc;
 }
 
 // ========== UTILS ==========
