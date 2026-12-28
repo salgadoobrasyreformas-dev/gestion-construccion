@@ -5,7 +5,7 @@
 //   21:00 -> segundo aviso solo a los que siguen sin enviarlo
 // Para probar a mano: añadir ?probar=1 (manda el aviso ya, sin mirar la hora).
 //
-// No necesita secretos a mano: SUPABASE_URL y SUPABASE_SERVICE_ROLE_KEY los
+// No necesita secretos a mano: SUPABASE_URL y la clave secreta del servidor los
 // pone Supabase; la clave del cron y las claves de los avisos (VAPID) se
 // guardan en la tabla ajustes_app (las VAPID se crean solas la primera vez).
 // Al desplegarla, desactivar "Verify JWT": se protege con x-cron-secret.
@@ -32,7 +32,9 @@ function ahoraMadrid() {
 }
 
 Deno.serve(async (req) => {
-  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  let claveServidor = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+  try { claveServidor = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}").default || claveServidor; } catch (_) { /* usa la antigua */ }
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, claveServidor);
   const { data: filas } = await sb.from("ajustes_app").select("clave, valor");
   const aj = Object.fromEntries((filas ?? []).map((f) => [f.clave, f.valor]));
   if (!aj.cron_secret || req.headers.get("x-cron-secret") !== aj.cron_secret) {
