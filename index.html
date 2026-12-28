@@ -5631,8 +5631,17 @@ const PR_ESTADOS = {
   aceptado:  { txt: 'Aceptado',  color: 'var(--green)' },
   rechazado: { txt: 'Rechazado', color: 'var(--red)' }
 };
-const PR_UNIDADES = ['ud', 'm²', 'ml', 'm³', 'h', 'día', 'kg', 'punto', 'partida'];
-const PR_CAPITULOS = { DEM: 'Demoliciones', ALB: 'Albañilería', PLA: 'Pladur', FON: 'Fontanería', ELE: 'Electricidad', ALI: 'Alicatados y solados', CUB: 'Cubiertas', CAR: 'Carpintería', COC: 'Cocinas', PIN: 'Pintura', MED: 'Maquinaria y medios', VAR: 'Varios' };
+const PR_UNIDADES = ['ud', 'm²', 'ml', 'm³', 'h', 'día', 'jornal', 'kg', 'punto', 'viaje', 'estancia', 'conjunto', 'partida'];
+// Familias del banco, con las letras con las que siguen sus códigos
+const PR_CAPITULOS = {
+  MO: 'Mano de obra', DM: 'Demoliciones y escombros', AL: 'Hormigón / Albañilería', MP: 'Piedra', PD: 'Pladur',
+  SR: 'Suelos', AZ: 'Alicatados', BA: 'Baños', FO: 'Fontanería y saneamiento', EL: 'Electricidad',
+  AC: 'Climatización y ventilación', CA: 'Instalaciones - Gas/Calefacción', CO: 'Cocina', CP: 'Carpintería', PI: 'Pintura',
+  TJ: 'Cubiertas', IM: 'Impermeabilización y terrazas', EH: 'Estructura y movimiento de tierras', RA: 'Accesibilidad',
+  RC: 'Reformas integrales', DS: 'Desplazamientos', GS: 'Gestiones y trámites', MT: 'Materiales y medios', VA: 'Varios'
+};
+// El margen se calcula sobre el coste: (precio - coste) / coste
+const PR_TRABAJOS = { sencilla: 'Sencilla o repetitiva', estandar: 'Estándar', compleja: 'Compleja o con riesgo', subcontratada: 'Subcontratada' };
 const PR_MOTIVOS = ['Precio', 'Plazo', 'Se lo dio a otra empresa', 'Al final no hace la obra', 'No contesta', 'Otro'];
 const PR_TIPOS_OBRA = ['Baño', 'Cocina', 'Reforma integral', 'Cubierta', 'Fachada', 'Terraza', 'Pintura', 'Humedades', 'Portal o comunidad', 'Exterior', 'Obra nueva', 'Reparación'];
 const PR_IVA = { 21: 'IVA 21 %', 10: 'IVA 10 % (reforma de vivienda)', 0: 'Sin IVA (inversión del sujeto pasivo)' };
@@ -5668,8 +5677,10 @@ function prTotales(d) {
   const sinCoste = cobradas.filter(l => l.coste == null).length;
   const coste = prCent(d.lineas.reduce((s, l) => s + (l.cant || 0) * (l.coste || 0), 0));
   const beneficio = prCent(base - coste);
-  return { suma, descuento: prCent(suma - base), base, ivas, total, coste, sinCoste, beneficio, margen: base > 0 && !sinCoste ? beneficio / base * 100 : null };
+  return { suma, descuento: prCent(suma - base), base, ivas, total, coste, sinCoste, beneficio, margen: base > 0 && !sinCoste ? prMargen(base, coste) : null };
 }
+function prMargen(precio, coste) { return precio != null && coste > 0 ? (precio - coste) / coste * 100 : null; }
+function prObjetivo(d) { return (prAjustes().margenes || {})[d.dificultad || 'estandar'] ?? null; }
 function prPct(n) { return n == null ? '—' : n.toLocaleString('es-ES', { maximumFractionDigits: 1 }) + ' %'; }
 function prCantidad(n) { return (n || 0).toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 3 }); }
 function prFecha(iso) { return iso ? iso.slice(0, 10).split('-').reverse().join('/') : '—'; }
@@ -5678,7 +5689,8 @@ function prVence(d) { const f = new Date(d.fecha + 'T12:00:00'); f.setDate(f.get
 function prAjustes() { return (PR.fichas.ajustes.empresa || { datos: {} }).datos; }
 function prLista(tipo) { return Object.values(PR.fichas[tipo]); }
 function prUsos(idPartida) {
-  const n = { veces: 0, aceptado: 0, rechazado: 0 };
+  // usos_previos: las veces que ya se había usado antes de llevar los presupuestos aquí
+  const n = { veces: 0, aceptado: 0, rechazado: 0, ...PR.fichas.partida[idPartida].datos.usos_previos };
   prLista('presupuesto').forEach(f => {
     if (!f.datos.lineas.some(l => l.partida === idPartida)) return;
     n.veces++;
@@ -5850,7 +5862,7 @@ function prPintarLista() {
       ${card('Esperando respuesta', fmt(suma(pend)), pend.length + (pend.length === 1 ? ' presupuesto' : ' presupuestos') + ', sin IVA')}
       ${card('Aceptados', fmt(suma(ace)), ace.length + (ace.length === 1 ? ' presupuesto' : ' presupuestos') + ', sin IVA')}
       ${card('Te aceptan', ace.length + rec.length ? prPct(ace.length / (ace.length + rec.length) * 100) : '—', 'de los que han contestado')}
-      ${card('Margen en los aceptados', conMargen.length ? prPct(conMargen.reduce((s, x) => s + x.t.beneficio, 0) / suma(conMargen) * 100) : '—', conMargen.length < ace.length ? `faltan costes en ${ace.length - conMargen.length}` : 'según tus costes previstos')}
+      ${card('Margen en los aceptados', conMargen.length ? prPct(conMargen.reduce((s, x) => s + x.t.beneficio, 0) / conMargen.reduce((s, x) => s + x.t.coste, 0) * 100) : '—', conMargen.length < ace.length ? `faltan costes en ${ace.length - conMargen.length}` : 'según tus costes previstos')}
     </div>
     <div class="filters-bar">
       <input type="search" placeholder="Buscar cliente, obra o número" aria-label="Buscar presupuesto" style="width:260px;" value="${escaparHtml(PR.texto)}" oninput="PR.texto=this.value;prPintarFilas()">
@@ -5879,7 +5891,7 @@ async function prNuevoPresupuesto(boton, copia) {
   if (boton) boton.disabled = true;
   try {
     const a = prAjustes(), fecha = prHoy();
-    const base = copia ? nubeCopia(copia) : { cliente: { nombre: '', nif: '', direccion: '', telefono: '', email: '' }, obra: '', direccion_obra: '', tipo_obra: '', zona: '', iva: 21, descuento: 0, lineas: [], condiciones: a.condiciones || '', notas: '' };
+    const base = copia ? nubeCopia(copia) : { cliente: { nombre: '', nif: '', direccion: '', telefono: '', email: '' }, obra: '', direccion_obra: '', tipo_obra: '', dificultad: 'estandar', zona: '', iva: 21, descuento: 0, lineas: [], condiciones: a.condiciones || '', notas: '' };
     ['rechazo', 'obra_creada', 'enviado', 'respondido'].forEach(k => delete base[k]);
     base.lineas.forEach(l => { l.id = crypto.randomUUID(); });
     const f = prNueva('presupuesto', crypto.randomUUID(), { ...base, numero: await prSiguienteNumero(fecha), fecha, validez: copia ? copia.validez : (a.validez ?? 15), estado: 'borrador' });
@@ -5919,7 +5931,8 @@ function prPintarEditor() {
   + `<div class="form-section"><h3>Cliente y obra</h3>
       <div class="form-row">${campo('cliente.nombre', 'Cliente', 'list="pr-clientes" autocomplete="off" onchange="prRellenarCliente()"')}${campo('cliente.nif', 'NIF')}${campo('cliente.telefono', 'Teléfono')}${campo('cliente.email', 'Correo')}</div>
       <div class="form-row">${campo('cliente.direccion', 'Dirección del cliente')}${campo('obra', 'Nombre de la obra', 'placeholder="ej: Reforma de baño"')}${campo('direccion_obra', 'Dirección de la obra (si es otra)')}</div>
-      <div class="form-row">${campo('tipo_obra', 'Tipo de obra', 'list="pr-tipos" autocomplete="off"')}${campo('zona', 'Zona', 'placeholder="ej: Ourense"')}
+      <div class="form-row">${campo('tipo_obra', 'Tipo de obra', 'list="pr-tipos" autocomplete="off"')}
+        <div><label for="pr-dificultad">Dificultad (para el margen)</label><select id="pr-dificultad"${dis} onchange="prCampo('dificultad',this.value);prPintarTotales()">${prOpciones(Object.entries(PR_TRABAJOS), d.dificultad || 'estandar')}</select></div>${campo('zona', 'Zona', 'placeholder="ej: Ourense"')}
         <div><label for="pr-fecha">Fecha</label><input id="pr-fecha" type="date" value="${escaparHtml(d.fecha)}"${dis} onchange="if(this.value)prCampo('fecha',this.value)"></div>
         <div><label for="pr-validez">Válido (días)</label><input id="pr-validez" type="number" min="0" value="${d.validez ?? ''}"${dis} oninput="prCampo('validez',Math.max(0,Math.round(prNum(this.value)||0)))"></div></div>
       <datalist id="pr-clientes">${prOpciones([...new Set(prLista('presupuesto').map(x => x.datos.cliente.nombre).filter(Boolean))].sort())}</datalist><datalist id="pr-tipos">${prOpciones(PR_TIPOS_OBRA)}</datalist></div>
@@ -5972,7 +5985,7 @@ function prLinea(id, campo, valor) {
   if (!['nombre', 'detalle'].includes(campo)) prPintarTotales();
 }
 function prPintarTotales() {
-  const d = prActual().datos, t = prTotales(d), a = prAjustes(), objetivo = a.margen_objetivo;
+  const d = prActual().datos, t = prTotales(d), objetivo = prObjetivo(d);
   d.lineas.forEach(l => {
     document.getElementById('pr-importe-' + l.id).textContent = fmt(prLineaTotal(l));
     const p = l.partida && PR.fichas.partida[l.partida], aviso = document.getElementById('pr-aviso-' + l.id);
@@ -5980,7 +5993,7 @@ function prPintarTotales() {
     const perdida = l.coste != null && l.precio != null && l.precio < l.coste;
     aviso.innerHTML = perdida ? '<span style="color:var(--red);">Cobras menos de lo que te cuesta.</span>'
       : bajo ? `<span style="color:var(--red);">Por debajo de tu precio mínimo (${fmt(p.datos.precio_min)}).</span>`
-      : l.coste != null && l.precio ? `Margen ${prPct((l.precio - l.coste) / l.precio * 100)}` : '';
+      : l.coste > 0 && l.precio ? `Margen ${prPct(prMargen(l.precio, l.coste))}` : '';
   });
   const fila = (x, y, fuerte) => `<div class="pr-total${fuerte ? ' pr-total-fuerte' : ''}"><span>${x}</span><span>${y}</span></div>`;
   document.getElementById('pr-totales').innerHTML = (t.descuento ? fila('Suma de partidas', fmt(t.suma)) + fila(`Descuento (${prPct(d.descuento)})`, '−' + fmt(t.descuento)) : '')
@@ -5992,7 +6005,7 @@ function prPintarTotales() {
     <div style="font-family:'Bebas Neue',sans-serif;font-size:34px;color:${color};">${t.margen == null ? (t.base ? 'Faltan costes' : '—') : prPct(t.margen) + ' · ' + fmt(t.beneficio)}</div>
     ${fila('Cobras, sin IVA', fmt(t.base))}${fila('Te cuesta', fmt(t.coste) + (t.sinCoste ? ' + lo que falta' : ''))}
     <p class="pr-nota" style="margin-top:10px;">${t.sinCoste ? `No has puesto tu coste en ${t.sinCoste === 1 ? '1 partida' : t.sinCoste + ' partidas'}. Hasta entonces no se puede saber el margen.`
-      : objetivo != null && t.margen != null ? (t.margen < objetivo ? `Por debajo de tu objetivo del ${prPct(objetivo)}. Para llegar tendrías que cobrar ${fmt(t.coste / (1 - objetivo / 100))} sin IVA.` : `Llega a tu objetivo del ${prPct(objetivo)}.`) : ''}</p>`;
+      : objetivo != null && t.margen != null ? (t.margen < objetivo ? `Por debajo de tu margen del ${prPct(objetivo)} para este tipo de trabajo. Para llegar tendrías que cobrar ${fmt(t.coste * (1 + objetivo / 100))} sin IVA.` : `Llega a tu margen del ${prPct(objetivo)} para este tipo de trabajo.`) : ''}</p>`;
 }
 function prAnadirLinea(idPartida) {
   const f = prActual(), p = idPartida && PR.fichas.partida[idPartida].datos;
@@ -6047,7 +6060,7 @@ function prMarcarEnviado() {
   const faltan = [!d.cliente.nombre.trim() && 'el nombre del cliente', !d.lineas.length && 'las partidas', d.lineas.some(l => !l.nombre.trim()) && 'el nombre de alguna partida'].filter(Boolean);
   if (faltan.length) { alert('Antes de enviarlo falta poner ' + faltan.join(' y ') + '.'); return; }
   const ojo = [d.lineas.some(l => !prLineaTotal(l)) && 'Hay partidas a 0 €.', t.sinCoste && 'Hay partidas sin tu coste, así que no sabes el margen.', !t.sinCoste && t.beneficio < 0 && 'Con estos precios pierdes dinero.',
-    t.margen != null && t.beneficio >= 0 && prAjustes().margen_objetivo != null && t.margen < prAjustes().margen_objetivo && 'El margen está por debajo de tu objetivo.'].filter(Boolean);
+    t.margen != null && t.beneficio >= 0 && prObjetivo(d) != null && t.margen < prObjetivo(d) && 'El margen está por debajo del que te has marcado.'].filter(Boolean);
   if (ojo.length && !confirm(ojo.join('\n') + '\n\n¿Marcarlo como enviado igualmente?')) return;
   d.enviado = prHoy();
   prEstado('pendiente');
@@ -6129,21 +6142,21 @@ function prPintarBanco() {
   prPagina().innerHTML = prCabecera('BANCO DE PRECIOS', 'Tus partidas, con lo que te cuestan y lo que cobras. Precios sin IVA',
     `<button class="btn nube-segundo" onclick="prIr('lista')">← Presupuestos</button><button class="btn btn-primary" onclick="prNuevaPartida()">+ Nueva partida</button>`)
     + `<div class="filters-bar"><input type="search" placeholder="Buscar partida" aria-label="Buscar partida" style="width:260px;" value="${escaparHtml(PR.texto)}" oninput="PR.texto=this.value;prPintarPartidas()">
-      <select aria-label="Capítulo" style="width:auto;" onchange="PR.capitulo=this.value;prPintarPartidas()">${prOpciones([['', 'Todos los capítulos'], ...Object.values(PR_CAPITULOS), ['revisar', 'Por revisar']], PR.capitulo)}</select></div>
+      <select aria-label="Familia" style="width:auto;" onchange="PR.capitulo=this.value;prPintarPartidas()">${prOpciones([['', 'Todas las familias'], ['provisional', 'Provisionales'], ['sincoste', 'Sin coste'], ...new Set([...Object.values(PR_CAPITULOS), ...prLista('partida').map(f => f.datos.capitulo)])], PR.capitulo)}</select></div>
     <div class="table-wrap"><div style="overflow-x:auto;"><table><thead><tr><th>Código</th><th>Partida</th><th>Ud.</th><th class="pr-der">Coste</th><th class="pr-der">Mínimo</th><th class="pr-der">Recomendado</th><th class="pr-der">Premium</th><th class="pr-der">Margen</th><th>Usada</th></tr></thead><tbody id="pr-partidas"></tbody></table></div></div>`;
   prPintarPartidas();
 }
 function prPintarPartidas() {
   const euro = n => n == null ? '<span class="pr-nota">—</span>' : fmt(n);
-  document.getElementById('pr-partidas').innerHTML = prBuscarPartidas(PR.texto).filter(f => !PR.capitulo || (PR.capitulo === 'revisar' ? f.datos.provisional : f.datos.capitulo === PR.capitulo)).map(f => {
+  document.getElementById('pr-partidas').innerHTML = prBuscarPartidas(PR.texto).filter(f => !PR.capitulo || (PR.capitulo === 'provisional' ? f.datos.provisional : PR.capitulo === 'sincoste' ? prCostePartida(f.datos) == null : f.datos.capitulo === PR.capitulo)).map(f => {
     const p = f.datos, c = prCostePartida(p), u = prUsos(f.id);
-    return `<tr style="cursor:pointer;" onclick="prIr('partida','${f.id}')"><td><button class="pr-enlace">${escaparHtml(p.codigo)}</button></td><td>${escaparHtml(p.nombre)}${p.provisional ? ' <span class="badge" style="color:var(--accent);border:1px solid var(--accent);">Por revisar</span>' : ''}</td><td>${escaparHtml(p.ud)}</td><td class="pr-der">${euro(c)}</td><td class="pr-der">${euro(p.precio_min)}</td><td class="pr-der"><b>${euro(p.precio)}</b></td><td class="pr-der">${euro(p.precio_premium)}</td><td class="pr-der">${c != null && p.precio ? prPct((p.precio - c) / p.precio * 100) : '—'}</td><td>${u.veces ? `${u.veces} ${u.veces === 1 ? 'vez' : 'veces'}<div class="pr-nota">${u.aceptado} sí · ${u.rechazado} no</div>` : '<span class="pr-nota">—</span>'}</td></tr>`;
+    return `<tr style="cursor:pointer;" onclick="prIr('partida','${f.id}')"><td><button class="pr-enlace">${escaparHtml(p.codigo)}</button></td><td>${escaparHtml(p.nombre)}${p.provisional ? ' <span class="badge" style="color:var(--accent);border:1px solid var(--accent);">Provisional</span>' : ''}</td><td>${escaparHtml(p.ud)}</td><td class="pr-der">${euro(c)}</td><td class="pr-der">${euro(p.precio_min)}</td><td class="pr-der"><b>${euro(p.precio)}</b></td><td class="pr-der">${euro(p.precio_premium)}</td><td class="pr-der">${prPct(prMargen(p.precio, c))}</td><td>${u.veces ? `${u.veces} ${u.veces === 1 ? 'vez' : 'veces'}<div class="pr-nota" style="white-space:nowrap;">${u.aceptado} sí · ${u.rechazado} no</div>` : '<span class="pr-nota">—</span>'}</td></tr>`;
   }).join('') || '<tr><td colspan="9"><div class="empty-state">No hay partidas que mostrar.</div></td></tr>';
 }
 function prCodigo(capitulo) {
-  const pre = Object.keys(PR_CAPITULOS).find(k => PR_CAPITULOS[k] === capitulo) || 'VAR';
-  const n = prLista('partida').map(f => String(f.datos.codigo).match(/^([A-Z]+)-(\d+)$/)).filter(m => m && m[1] === pre).map(m => +m[2]);
-  return pre + '-' + String(Math.max(0, ...n) + 1).padStart(2, '0');
+  const pre = Object.keys(PR_CAPITULOS).find(k => PR_CAPITULOS[k] === capitulo) || 'VA';
+  const n = prLista('partida').map(f => String(f.datos.codigo).match(/^([A-Z]+)-?(\d+)$/)).filter(m => m && m[1] === pre).map(m => +m[2]);
+  return pre + String(Math.max(0, ...n) + 1).padStart(2, '0');
 }
 function prNuevaPartida(datos, linea) {
   PR.vista = 'partida'; PR.id = null;
@@ -6167,21 +6180,21 @@ function prPintarPartida() {
     `<button class="btn nube-segundo" onclick="${volver}">← Volver sin guardar</button><button class="btn btn-primary" id="pp-guardar" onclick="prGuardarPartida()">Guardar</button>`)
     + `<div id="pp-aviso" role="alert"></div>
     <div class="form-section"><div class="form-row"><div style="grid-column:span 2;"><label for="pp-nombre">Nombre</label><input type="text" id="pp-nombre" value="${val(p.nombre)}"></div>
-        <div><label for="pp-capitulo">Capítulo</label><select id="pp-capitulo">${prOpciones([...new Set([...Object.values(PR_CAPITULOS), p.capitulo])], p.capitulo)}</select></div>
+        <div><label for="pp-capitulo">Familia</label><select id="pp-capitulo">${prOpciones([...new Set([...Object.values(PR_CAPITULOS), p.capitulo])], p.capitulo)}</select></div>
         <div><label for="pp-ud">Unidad</label><select id="pp-ud">${prOpciones([...new Set([...PR_UNIDADES, p.ud])], p.ud)}</select></div></div>
       ${texto('descripcion', 'Descripción (la verá el cliente)', 4)}<div class="form-row" style="margin-top:12px;">${texto('incluye', 'Incluye')}${texto('no_incluye', 'No incluye')}</div></div>
-    <div class="form-section"><h3>Lo que te cuesta, por unidad</h3><div class="form-row">${num('mano_obra', 'Mano de obra (€)')}${num('materiales', 'Materiales (€)')}${num('subcontratas', 'Subcontratas (€)')}${num('coste_total', 'O el total, sin separar (€)')}${num('tiempo', 'Tiempo medio (horas)')}</div><p class="pr-nota" id="pp-coste"></p></div>
+    <div class="form-section"><h3>Lo que te cuesta, por unidad</h3><div class="form-row">${num('mano_obra', 'Mano de obra (€)')}${num('materiales', 'Materiales (€)')}${num('subcontratas', 'Subcontratas (€)')}${num('coste_total', 'O el total, sin separar (€)')}<div><label for="pp-tiempo">Tiempo medio</label><input type="text" id="pp-tiempo" value="${val(p.tiempo)}" placeholder="ej: 1,5 jornales"></div></div><p class="pr-nota" id="pp-coste"></p></div>
     <div class="form-section"><h3>Lo que cobras, por unidad y sin IVA</h3><div class="form-row">${num('precio_min', 'Precio mínimo (€)')}${num('precio', 'Precio recomendado (€)')}${num('precio_premium', 'Precio premium (€)')}</div><p class="pr-nota" id="pp-margen"></p>
       ${f ? `<div style="margin-top:12px;"><label for="pp-motivo">Si cambias un precio o un coste, ¿por qué?</label><input type="text" id="pp-motivo" placeholder="ej: ha subido el azulejo"></div>` : ''}</div>
-    <div class="form-section">${texto('observaciones', 'Observaciones tuyas', 3)}<label class="filtro-notas" style="margin-top:12px;text-transform:none;letter-spacing:0;"><input type="checkbox" id="pp-provisional"${p.provisional ? ' checked' : ''}> Por revisar (precio provisional)</label></div>
+    <div class="form-section">${texto('observaciones', 'Observaciones tuyas', 3)}<label class="filtro-notas" style="margin-top:12px;text-transform:none;letter-spacing:0;"><input type="checkbox" id="pp-provisional"${p.provisional ? ' checked' : ''}> Provisional (precio sin confirmar)</label></div>
     ${f && (p.cambios || []).length ? `<div class="form-section"><h3>Cambios de precio</h3>${[...p.cambios].reverse().map(c => `<p style="margin-bottom:8px;"><b>${prFecha(c.fecha)}</b> · ${escaparHtml(c.motivo)}<br><span class="pr-nota">${escaparHtml(c.antes)}</span></p>`).join('')}</div>` : ''}
     ${f ? `<button class="btn btn-danger" onclick="prEliminarPartida()">Eliminar del banco</button>` : ''}`;
   prPintarCostePartida();
 }
 function prLeerPartida() {
   const p = {};
-  ['nombre', 'capitulo', 'ud', 'descripcion', 'incluye', 'no_incluye', 'observaciones'].forEach(k => { p[k] = document.getElementById('pp-' + k).value.trim(); });
-  ['mano_obra', 'materiales', 'subcontratas', 'coste_total', 'tiempo', 'precio_min', 'precio', 'precio_premium'].forEach(k => { p[k] = prNum(document.getElementById('pp-' + k).value); });
+  ['nombre', 'capitulo', 'ud', 'descripcion', 'incluye', 'no_incluye', 'tiempo', 'observaciones'].forEach(k => { p[k] = document.getElementById('pp-' + k).value.trim(); });
+  ['mano_obra', 'materiales', 'subcontratas', 'coste_total', 'precio_min', 'precio', 'precio_premium'].forEach(k => { p[k] = prNum(document.getElementById('pp-' + k).value); });
   p.provisional = document.getElementById('pp-provisional').checked;
   return p;
 }
@@ -6190,7 +6203,7 @@ function prPintarCostePartida() {
   const total = document.getElementById('pp-coste_total'), separado = [p.mano_obra, p.materiales, p.subcontratas].some(x => x != null);
   total.disabled = separado;
   document.getElementById('pp-coste').textContent = c == null ? 'Sin coste no se puede saber cuánto ganas con esta partida.' : `Coste total: ${fmt(c)}`;
-  document.getElementById('pp-margen').textContent = c == null ? '' : [['precio_min', 'mínimo'], ['precio', 'recomendado'], ['precio_premium', 'premium']].filter(([k]) => p[k]).map(([k, t]) => `Con el ${t} ganas ${fmt(p[k] - c)} (${prPct((p[k] - c) / p[k] * 100)})`).join(' · ');
+  document.getElementById('pp-margen').textContent = c == null ? '' : [['precio_min', 'mínimo'], ['precio', 'recomendado'], ['precio_premium', 'premium']].filter(([k]) => p[k]).map(([k, t]) => `Con el ${t} ganas ${fmt(p[k] - c)} (${prPct(prMargen(p[k], c))})`).join(' · ');
 }
 // Parecidas: comparten la mayoría de las palabras que importan
 function prParecidas(nombre, id) {
@@ -6253,7 +6266,7 @@ function prPintarAjustes() {
   prPagina().innerHTML = prCabecera('DATOS DE LA EMPRESA', 'Salen en el PDF que recibe el cliente', `<button class="btn nube-segundo" onclick="prIr('lista')">← Volver sin guardar</button><button class="btn btn-primary" onclick="prGuardarAjustes(this)">Guardar</button>`)
     + `<div class="form-section"><div class="form-row">${campo('nombre', 'Nombre de la empresa')}${campo('nif', 'NIF')}${campo('telefono', 'Teléfono')}${campo('email', 'Correo')}</div><div class="form-row">${campo('direccion', 'Dirección')}${campo('poblacion', 'Código postal y localidad')}${campo('iban', 'Cuenta para las transferencias (IBAN)')}</div>
       <label for="pa-logo">Logo</label><div class="pr-botones"><img id="pa-logo-ver" alt="Logo" src="${escaparHtml(a.logo || '')}" style="max-height:60px;background:#fff;padding:4px;border-radius:6px;${a.logo ? '' : 'display:none;'}"><input type="file" id="pa-logo" accept="image/png,image/jpeg,image/webp" style="width:auto;" onchange="prLeerLogo(this)"></div></div>
-    <div class="form-section"><h3>En los presupuestos nuevos</h3><div class="form-row">${campo('validez', 'Válidos durante (días)', 'number')}${campo('margen_objetivo', 'Margen que quieres ganar (%)', 'number')}</div>
+    <div class="form-section"><h3>En los presupuestos nuevos</h3><div class="form-row">${campo('validez', 'Válidos durante (días)', 'number')}</div><h3>Margen que quieres ganar sobre tu coste (%)</h3><div class="form-row">${Object.entries(PR_TRABAJOS).map(([k, t]) => `<div><label for="pa-margen-${k}">${t}</label><input type="number" min="0" step="any" id="pa-margen-${k}" value="${(a.margenes || {})[k] ?? ''}"></div>`).join('')}</div>
       <label for="pa-condiciones">Condiciones (forma de pago, qué no incluye...)</label><textarea id="pa-condiciones" rows="8">${escaparHtml(a.condiciones || '')}</textarea></div>`;
 }
 async function prLeerLogo(input) {
@@ -6271,8 +6284,8 @@ async function prGuardarAjustes(boton) {
   const a = { ...prAjustes() };
   ['nombre', 'nif', 'telefono', 'email', 'direccion', 'poblacion', 'iban', 'condiciones'].forEach(k => { a[k] = document.getElementById('pa-' + k).value.trim(); });
   a.validez = prNum(document.getElementById('pa-validez').value);
-  a.margen_objetivo = prNum(document.getElementById('pa-margen_objetivo').value);
-  if (a.margen_objetivo != null && (a.margen_objetivo < 0 || a.margen_objetivo >= 100)) { alert('El margen tiene que estar entre 0 y 99.'); return; }
+  a.margenes = Object.fromEntries(Object.keys(PR_TRABAJOS).map(k => [k, prNum(document.getElementById('pa-margen-' + k).value)]));
+  if (Object.values(a.margenes).some(m => m < 0)) { alert('Los márgenes no pueden ser negativos.'); return; }
   const logo = document.getElementById('pa-logo-ver').getAttribute('src');
   if (logo) a.logo = logo;
   boton.disabled = true;
