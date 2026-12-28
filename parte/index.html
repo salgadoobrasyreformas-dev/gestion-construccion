@@ -183,7 +183,14 @@ async function iniciar() {
   if (p.get('t')) localStorage.setItem('parte_token', p.get('t'));
   if (!token) { $('cargando').classList.add('hidden'); $('sin-enlace').classList.remove('hidden'); return; }
 
-  if ('serviceWorker' in navigator) { try { await navigator.serviceWorker.register('sw.js'); } catch (e) { console.warn(e); } }
+  if ('serviceWorker' in navigator) {
+    // Si llega una versión nueva de la app, recarga una vez para mostrarla
+    const habiaControlador = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (habiaControlador && !sessionStorage.getItem('parte_recargada')) { sessionStorage.setItem('parte_recargada', '1'); location.reload(); }
+    });
+    try { const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }); reg.update(); } catch (e) { console.warn(e); }
+  }
 
   const [{ data: yo, error }, { data: obras }] = await Promise.all([
     sb.rpc('parte_identificar', { p_token: token }),
