@@ -44,6 +44,18 @@ create table if not exists public.push_suscripciones (
   creado        timestamptz not null default now()
 );
 
+-- Obras del panel. El panel guarda sus obras en el navegador de Daniela;
+-- cada vez que se abre, copia aquí la lista para que el móvil la vea.
+-- mostrar: null = automático (sale si tuvo partes en los últimos 4 meses o
+-- aún no tiene ninguno), true = siempre, false = nunca (obra terminada).
+create table if not exists public.obras_app (
+  nombre        text primary key,
+  tipo          text,
+  ultima_fecha  date,
+  mostrar       boolean,
+  actualizado   timestamptz not null default now()
+);
+
 -- ---------------------------------------------------------------------
 -- Permisos. El panel de Daniela usa la misma clave pública que ya usa
 -- para partes_diarios, así que puede leer y gestionar estas tablas.
@@ -53,11 +65,14 @@ create table if not exists public.push_suscripciones (
 alter table public.trabajadores_app    enable row level security;
 alter table public.partes_trabajadores enable row level security;
 alter table public.push_suscripciones  enable row level security;
+alter table public.obras_app           enable row level security;
 
 drop policy if exists panel_todo on public.trabajadores_app;
 create policy panel_todo on public.trabajadores_app for all to anon, authenticated using (true) with check (true);
 drop policy if exists panel_todo on public.partes_trabajadores;
 create policy panel_todo on public.partes_trabajadores for all to anon, authenticated using (true) with check (true);
+drop policy if exists panel_todo on public.obras_app;
+create policy panel_todo on public.obras_app for all to anon, authenticated using (true) with check (true);
 drop policy if exists panel_leer on public.push_suscripciones;
 create policy panel_leer on public.push_suscripciones for select to anon, authenticated using (true);
 drop policy if exists panel_borrar on public.push_suscripciones;
@@ -88,18 +103,14 @@ begin
   );
 end $$;
 
--- Lista de obras para el desplegable (las usadas en los últimos 4 meses)
+-- Lista de obras para el desplegable: las obras del panel (tabla obras_app)
+-- que estén a la vista, las más recientes primero.
+drop function if exists public.parte_obras();
 create or replace function public.parte_obras()
 returns setof text language sql security definer set search_path = public as $$
-  select obra from (
-    select obra, max(fecha::date) as ultima from partes_diarios
-      where fecha::date >= current_date - 120 group by obra
-    union all
-    select obra, max(fecha) from partes_trabajadores
-      where fecha >= current_date - 120 group by obra
-  ) x
-  where coalesce(trim(obra), '') <> ''
-  group by obra order by max(ultima) desc limit 60;
+  select nombre from obras_app
+  where coalesce(mostrar, ultima_fecha is null or ultima_fecha >= current_date - 120)
+  order by ultima_fecha desc nulls first, nombre;
 $$;
 
 -- Enviar (o corregir) un parte

@@ -2455,6 +2455,12 @@
         <tbody id="movil-trabajadores"></tbody>
       </table></div>
     </div>
+
+    <div class="form-section">
+      <h3>🏗️ Obras que ven los trabajadores</h3>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:14px;">Son las obras de tu panel. Salen solas las que han tenido partes en los últimos 4 meses y las nuevas. Quita la marca a las terminadas para que no les salgan. Si falta alguna, el trabajador puede escribirla en "Otra obra". <span id="movil-obras-txt"></span></div>
+      <div id="movil-obras" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px;"></div>
+    </div>
   </div>
 
   <!-- ========== TRABAJADORES ========== -->
@@ -3229,7 +3235,7 @@ function init() {
   ['cd-fecha','bk-fecha'].forEach(id => { const el = document.getElementById(id); if(el) el.value = today; });
   initNpForm();
   showPage('resumen');
-  sincronizarPartes(true); // carga inicial silenciosa desde Supabase
+  sincronizarPartes(true).then(movilSincronizarObras); // carga inicial silenciosa desde Supabase (y copia la lista de obras para el móvil)
   actualizarBadgeMovil();
   suscribirRealtimePartes(); // a partir de aquí, los partes nuevos llegan solos, en directo
 }
@@ -4175,6 +4181,8 @@ async function renderMovil() {
   pintarMovilLista();
   pintarMovilTrabajadores();
   actualizarBadgeMovil();
+  await movilSincronizarObras();
+  pintarMovilObras();
 }
 
 function pintarMovilCards() {
@@ -4340,6 +4348,61 @@ async function movilNuevoEnlace(id) {
   await sb.from('push_suscripciones').delete().eq('trabajador_id', id);
   await renderMovil();
   movilWhatsapp(id);
+}
+
+// Copia la lista de obras del panel (que vive en este navegador) a Supabase,
+// para que el móvil de los trabajadores pueda mostrarlas en el desplegable.
+async function movilSincronizarObras() {
+  if (!sb) return;
+  const obras = {};
+  Object.keys(DATA).filter(k => /^\d{4}-\d{2}$/.test(k)).forEach(k => {
+    const mes = DATA[k] || {};
+    (mes.registros || []).forEach(r => {
+      if (!r.obra) return;
+      const o = obras[r.obra] || (obras[r.obra] = { nombre: r.obra, tipo: r.tipo || null, ultima_fecha: null });
+      if (!o.ultima_fecha || r.fecha > o.ultima_fecha) { o.ultima_fecha = r.fecha; o.tipo = r.tipo || o.tipo; }
+    });
+    (mes.obras || []).forEach(ob => {
+      if (ob && ob.nombre && !obras[ob.nombre]) obras[ob.nombre] = { nombre: ob.nombre, tipo: 'propia', ultima_fecha: null };
+    });
+  });
+  // Si la misma obra está escrita con mayúsculas distintas ("Obra xurxo" / "OBRA XURXO"),
+  // al móvil solo va una: la escrita en el parte más reciente.
+  const unicas = {};
+  Object.values(obras).forEach(o => {
+    const k = _sinAcentos(o.nombre).trim().toLowerCase();
+    const prev = unicas[k];
+    if (!prev || (o.ultima_fecha || '') > (prev.ultima_fecha || '')) unicas[k] = o;
+  });
+  const filas = Object.values(unicas).map(o => ({ ...o, actualizado: new Date().toISOString() }));
+  if (!filas.length) return;
+  const { error } = await sb.from('obras_app').upsert(filas, { onConflict: 'nombre' });
+  if (error) console.warn('No se pudo copiar la lista de obras al móvil:', error.message);
+}
+
+let movilObras = [];
+async function pintarMovilObras() {
+  const cont = document.getElementById('movil-obras');
+  const { data, error } = await sb.from('obras_app').select('*').order('ultima_fecha', { ascending: false, nullsFirst: true }).order('nombre');
+  if (error) { cont.innerHTML = '<div style="color:var(--muted);">No se ha podido cargar la lista de obras.</div>'; return; }
+  movilObras = data || [];
+  const limite = new Date(); limite.setDate(limite.getDate() - 120);
+  const lim = movilIso(limite);
+  const visible = o => o.mostrar ?? (!o.ultima_fecha || o.ultima_fecha >= lim);
+  const n = movilObras.filter(visible).length;
+  document.getElementById('movil-obras-txt').textContent = `${n} de ${movilObras.length} obras salen en el móvil.`;
+  cont.innerHTML = movilObras.map((o, i) => `
+    <label style="display:flex;align-items:center;gap:8px;padding:7px 10px;background:var(--surface2);border-radius:6px;text-transform:none;letter-spacing:0;font-size:13px;color:${visible(o) ? 'var(--text)' : 'var(--muted)'};cursor:pointer;margin:0;">
+      <input type="checkbox" style="width:auto;accent-color:var(--accent);" ${visible(o) ? 'checked' : ''} onchange="movilMostrarObra(${i}, this.checked)">
+      <span style="flex:1;">${movilEsc(o.nombre)}</span>
+      <span style="font-size:11px;color:var(--muted);">${o.ultima_fecha ? new Date(o.ultima_fecha + 'T12:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: '2-digit' }) : 'sin partes'}</span>
+    </label>`).join('');
+}
+async function movilMostrarObra(i, mostrar) {
+  const o = movilObras[i]; if (!o) return;
+  const { error } = await sb.from('obras_app').update({ mostrar }).eq('nombre', o.nombre);
+  if (error) { alert('No se pudo cambiar: ' + error.message); return; }
+  pintarMovilObras();
 }
 
 // Número de partes pendientes en el menú lateral
